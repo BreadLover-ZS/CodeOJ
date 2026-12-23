@@ -1,0 +1,78 @@
+{
+  "documents": [
+    {
+      "documentId": "java-multi-case-input",
+      "title": "Java 多组输入处理",
+      "source": "原创；项目维护者授权用于 CodeOJ 辅导",
+      "language": "java",
+      "tags": [
+        "多组输入",
+        "Scanner",
+        "EOF"
+      ],
+      "documentVersion": 2,
+      "reviewStatus": "APPROVED",
+      "reviewer": "project-maintainer",
+      "file": "java-multi-case-input.md"
+    },
+    {
+      "documentId": "java-state-reset",
+      "title": "循环中的状态重置与累加错误",
+      "source": "原创；项目维护者授权用于 CodeOJ 辅导",
+      "language": "java",
+      "tags": [
+        "状态重置",
+        "循环",
+        "累加"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "APPROVED",
+      "reviewer": "project-maintainer",
+      "file": "java-state-reset.md"
+    },
+    {
+      "documentId": "java-tle-complexity",
+      "title": "时间复杂度与 TLE 排查",
+      "source": "原创；项目维护者授权用于 CodeOJ 辅导",
+      "language": "java",
+      "tags": [
+        "TLE",
+        "复杂度",
+        "循环"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "APPROVED",
+      "reviewer": "project-maintainer",
+      "file": "java-tle-complexity.md"
+    },
+    {
+      "documentId": "java-runtime-errors",
+      "title": "数组越界与空指针等运行时错误",
+      "source": "原创；项目维护者授权用于 CodeOJ 辅导",
+      "language": "java",
+      "tags": [
+        "RE",
+        "数组越界",
+        "空指针"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "APPROVED",
+      "reviewer": "project-maintainer",
+      "file": "java-runtime-errors.md"
+    },
+    {
+      "documentId": "java-output-limit",
+      "title": "输出规模与 OUTPUT_LIMIT 排查",
+      "source": "原创；项目维护者授权用于 CodeOJ 辅导",
+      "language": "general",
+      "tags": [
+        "输出格式",
+        "调试输出"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "APPROVED",
+      "reviewer": "project-maintainer",
+      "file": "java-output-limit.md"
+    }
+  ]
+}

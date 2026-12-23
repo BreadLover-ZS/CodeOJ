@@ -1,0 +1,32 @@
+{"queryId": "R-01", "query": "多组数据怎么循环读入直到 EOF", "expectedDocumentIds": ["java-multi-case-input"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-02", "query": "Scanner 读取多组输入 hasNextInt 写法", "expectedDocumentIds": ["java-multi-case-input"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-03", "query": "题目第一行给测试组数 T 怎么处理", "expectedDocumentIds": ["java-multi-case-input"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-04", "query": "每组数据之间状态污染怎么避免", "expectedDocumentIds": ["java-multi-case-input", "java-state-reset"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-05", "query": "多组输入每组输出一行", "expectedDocumentIds": ["java-multi-case-input"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-06", "query": "累加变量定义在循环外导致结果错误", "expectedDocumentIds": ["java-state-reset"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-07", "query": "循环内每次清零导致只保留最后一组", "expectedDocumentIds": ["java-state-reset"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-08", "query": "累加器应该在内层循环重置吗", "expectedDocumentIds": ["java-state-reset"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-09", "query": "多组数据第二组结果包含第一组残留", "expectedDocumentIds": ["java-state-reset", "java-multi-case-input"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-10", "query": "循环变量跟踪与状态复位自查", "expectedDocumentIds": ["java-state-reset"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-11", "query": "TLE 超时如何判断算法复杂度", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-12", "query": "n 到 10^5 双重循环会超时吗", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-13", "query": "Java 一秒能执行多少次操作", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-14", "query": "循环条件没有推进导致死循环", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-15", "query": "频繁字符串拼接超时改用 StringBuilder", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-16", "query": "双重循环优化成哈希表", "expectedDocumentIds": ["java-tle-complexity"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-17", "query": "数组越界 ArrayIndexOutOfBounds 排查", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-18", "query": "循环条件 i<=n 访问数组越界", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-19", "query": "对象数组未初始化空指针异常", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-20", "query": "整数除法除以零 ArithmeticException", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-21", "query": "递归没有终止条件栈溢出", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-22", "query": "字符串 null 调用 equals 空指针", "expectedDocumentIds": ["java-runtime-errors"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-23", "query": "OUTPUT_LIMIT 输出超限原因", "expectedDocumentIds": ["java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-24", "query": "循环里输出调试信息导致输出过多", "expectedDocumentIds": ["java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-25", "query": "提交前删除调试输出与多余提示语", "expectedDocumentIds": ["java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-26", "query": "输出格式空格换行不符合样例要求", "expectedDocumentIds": ["java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-27", "query": "循环终止条件错误无限输出", "expectedDocumentIds": ["java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-28", "query": "Scanner 未导入编译错误", "expectedDocumentIds": [], "noResult": true, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-29", "query": "二分查找边界怎么判断", "expectedDocumentIds": [], "noResult": true, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-30", "query": "并查集路径压缩模板", "expectedDocumentIds": [], "noResult": true, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-31", "query": "动态规划背包问题状态转移", "expectedDocumentIds": [], "noResult": true, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}
+{"queryId": "R-32", "query": "多组输入每组重新初始化累加器并检查输出换行", "expectedDocumentIds": ["java-multi-case-input", "java-state-reset", "java-output-limit"], "noResult": false, "review": {"status": "PENDING_HUMAN_REVIEW", "reviewers": []}}

@@ -76,6 +76,18 @@
             moment(record.acceptedAt ?? record.createTime).format("MM-DD HH:mm")
           }}
         </template>
+        <template #tutoring="{ record }">
+          <a-tooltip :content="tutoringTip(record)">
+            <a-button
+              size="small"
+              type="primary"
+              :disabled="!canTutor(record)"
+              @click="openTutoring(record)"
+            >
+              AI 辅导
+            </a-button>
+          </a-tooltip>
+        </template>
       </a-table>
     </div>
   </div>
@@ -83,11 +95,36 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watchEffect } from "vue";
+import { useRouter } from "vue-router";
 import { QuestionControllerService } from "../../../generated";
 import { Message } from "@arco-design/web-vue";
 import moment from "moment";
 
 const tableRef = ref();
+const router = useRouter();
+
+const canTutor = (record: any) =>
+  record.status === 2 &&
+  record.executionStatus === "COMPLETED" &&
+  !record.contestId;
+
+const tutoringTip = (record: any) => {
+  if (canTutor(record)) return "查看或发起 AI 编程辅导";
+  if (record.contestId) return "赛事提交暂不支持 AI 辅导";
+  if (record.status === 2 && record.executionStatus === "NEEDS_ATTENTION") {
+    return "平台判题异常，暂不支持 AI 辅导";
+  }
+  if (record.executionStatus && record.executionStatus !== "COMPLETED") {
+    return "判题完成后即可使用 AI 辅导";
+  }
+  return "判题完成后即可使用 AI 辅导";
+};
+
+const openTutoring = (record: any) => {
+  router.push({
+    path: `/tutoring/${encodeURIComponent(String(record.id))}`,
+  });
+};
 
 const dataList = ref([]);
 const total = ref(0);
@@ -152,6 +189,7 @@ const columns = [
   { title: "判题状态", slotName: "status" },
   { title: "提交者", dataIndex: "userId" },
   { title: "时间", slotName: "createTime" },
+  { title: "AI 辅导", slotName: "tutoring" },
 ];
 
 const statusMap: Record<number, { text: string; color: string; dot: string }> =

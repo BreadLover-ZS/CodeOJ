@@ -68,6 +68,27 @@
               <template #icon><icon-send /></template>
               提交代码
             </a-button>
+            <div v-if="lastSubmissionId" class="submission-result">
+              <span>已提交，提交号 {{ lastSubmissionId }}：</span>
+              <a-space>
+                <a-button
+                  size="small"
+                  type="primary"
+                  @click="
+                    router.push(
+                      `/submission/${encodeURIComponent(
+                        String(lastSubmissionId)
+                      )}`
+                    )
+                  "
+                >
+                  查看提交详情
+                </a-button>
+                <a-button size="small" @click="router.push('/question_submit')">
+                  提交记录
+                </a-button>
+              </a-space>
+            </div>
           </div>
         </div>
       </a-col>
@@ -99,6 +120,7 @@ const router = useRouter();
 
 const question = ref<QuestionVO>();
 const submitting = ref(false);
+const lastSubmissionId = ref<number | string | null>(null);
 
 const loadData = async () => {
   const res = await QuestionControllerService.getQuestionVoByIdUsingGet(
@@ -161,8 +183,8 @@ const doSubmit = async () => {
       } catch {
         // The accepted submission ID remains authoritative.
       }
+      lastSubmissionId.value = res.data ?? null;
       Message.success("提交成功，正在判题");
-      router.push("/question_submit");
     } else {
       Message.error("提交失败，" + res.message);
     }

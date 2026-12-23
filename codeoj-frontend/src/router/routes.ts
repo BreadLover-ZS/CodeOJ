@@ -12,6 +12,8 @@ import QuestionsView from "@/views/question/QuestionsView.vue";
 import QuestionSubmitView from "@/views/question/QuestionSubmitView.vue";
 import ViewQuestionView from "@/views/question/ViewQuestionView.vue";
 import AdminUserManageView from "@/views/user/AdminUserManageView.vue";
+import TutoringView from "@/views/tutoring/TutoringView.vue";
+import SubmissionDetailView from "@/views/tutoring/SubmissionDetailView.vue";
 
 export const routes: Array<RouteRecordRaw> = [
   {
@@ -60,6 +62,34 @@ export const routes: Array<RouteRecordRaw> = [
     path: "/question_submit",
     name: "浏览题目提交",
     component: QuestionSubmitView,
+  },
+  {
+    path: "/tutoring",
+    name: "我的辅导",
+    component: TutoringView,
+    meta: {
+      access: ACCESS_ENUM.USER,
+    },
+  },
+  {
+    path: "/tutoring/:submissionId",
+    name: "AI 编程辅导",
+    component: TutoringView,
+    props: true,
+    meta: {
+      access: ACCESS_ENUM.USER,
+      hideInMenu: true,
+    },
+  },
+  {
+    path: "/submission/:id",
+    name: "提交详情",
+    component: SubmissionDetailView,
+    props: true,
+    meta: {
+      access: ACCESS_ENUM.USER,
+      hideInMenu: true,
+    },
   },
   {
     path: "/view/question/:id",

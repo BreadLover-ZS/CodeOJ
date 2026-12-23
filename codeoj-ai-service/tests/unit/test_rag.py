@@ -1,0 +1,223 @@
+"""12. RAG：切片、入库、检索过滤/阈值/去重/降级/撤销。"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.core.tokens import TokenCounter
+from app.rag.chunker import chunk_document
+from app.rag.indexer import KnowledgeIndexer, SourceDocument, load_manifest
+from app.rag.retriever import KnowledgeRetriever
+from app.rag.vector_store import InMemoryVectorStore, ScoredPoint, VectorPoint
+
+
+class KeywordEmbedder:
+    """测试用确定性 Embedding：维度对应关键词组。"""
+
+    KEYWORDS = ("多组输入", "复杂度", "越界")
+
+    def __init__(self, dimension: int = 4):
+        self.dimension = dimension
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = []
+        for text in texts:
+            vec = [0.0] * self.dimension
+            for index, keyword in enumerate(self.KEYWORDS):
+                if keyword[:2] in text:
+                    vec[index] = 1.0
+            if not any(vec):
+                vec[-1] = 1.0
+            vectors.append(vec)
+        return vectors
+
+
+def make_doc(document_id: str, title: str, content: str, language: str = "java", version: int = 1) -> SourceDocument:
+    import hashlib
+
+    return SourceDocument(
+        document_id=document_id,
+        title=title,
+        source="test",
+        language=language,
+        tags=["test"],
+        document_version=version,
+        content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        content=content,
+        review_status="APPROVED",
+        reviewer="tester",
+    )
+
+
+@pytest.fixture()
+def counter() -> TokenCounter:
+    return TokenCounter("cl100k_base", 16)
+
+
+def test_chunker_splits_sections_and_long_text_stably(counter):
+    text = "# 标题\n\n## 小节一\n多组输入需要循环读取。\n\n## 小节二\n" + "\n".join(
+        f"第{i}行：循环内需要重置状态并检查边界条件。" for i in range(80)
+    )
+    chunks = chunk_document("doc-1", 1, text, counter, max_tokens=80, overlap_tokens=10)
+    assert len(chunks) >= 2
+    assert all(chunk.token_count <= 160 for chunk in chunks)
+    again = chunk_document("doc-1", 1, text, counter, max_tokens=80, overlap_tokens=10)
+    assert [c.chunk_id for c in chunks] == [c.chunk_id for c in again]
+    assert len({c.chunk_id for c in chunks}) == len(chunks)
+
+
+def test_project_knowledge_manifest_is_reviewed_and_parseable(counter):
+    from pathlib import Path
+
+    docs = load_manifest(Path(__file__).resolve().parents[2] / "knowledge")
+    assert len(docs) >= 4
+    assert all(doc.review_status == "APPROVED" for doc in docs)
+    assert all(doc.content.strip() for doc in docs)
+    total_chunks = sum(len(chunk_document(d.document_id, d.document_version, d.content, counter)) for d in docs)
+    assert total_chunks >= len(docs)
+
+
+@pytest.mark.asyncio
+async def test_indexer_builds_new_collection_switches_alias_and_is_idempotent(engine, counter):
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    store = InMemoryVectorStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs = [
+        make_doc("doc-multi", "多组输入", "## 读取\n多组输入使用 while 循环读取直到结束。\n## 状态\n每组数据重置状态。"),
+        make_doc("doc-tle", "复杂度", "## 复杂度\n估算循环次数与复杂度，避免超时。"),
+        make_doc("doc-draft", "草稿", "未审核内容", version=1),
+    ]
+    docs[2].review_status = "DRAFT"
+    with session_scope() as session:
+        result = await indexer.build(docs, "v1", session=session)
+    assert result["ok"] is True
+    assert result["collection"] == "knowledge_v1"
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    assert "doc-draft" not in result["documents"]
+    first_count = len(store.collections["knowledge_v1"])
+    assert first_count >= 2
+
+    with session_scope() as session:
+        stored_docs = session.query(KnowledgeDocument).all()
+        assert {d.documentId for d in stored_docs} == {"doc-multi", "doc-tle"}
+        assert all(d.indexedVersion == "v1" for d in stored_docs)
+    # 重复构建同一版本：相同 point id 幂等 upsert，不产生重复向量
+    with session_scope() as session:
+        await indexer.build(docs[:2], "v1", session=session)
+    assert len(store.collections["knowledge_v1"]) == first_count
+
+    # 新版本：旧版本文档向量被删除
+    updated = make_doc("doc-multi", "多组输入", "## 读取\n新版说明：多组输入循环读取。", version=2)
+    with session_scope() as session:
+        await indexer.build([updated], "v2", session=session)
+    v2_points = store.collections["knowledge_v2"].values()
+    assert all(p.payload["documentVersion"] == 2 for p in v2_points)
+    assert store.alias_collection("knowledge_active") == "knowledge_v2"
+
+
+@pytest.mark.asyncio
+async def test_retriever_threshold_filters_dedupe_and_budget(counter):
+    store = InMemoryVectorStore()
+    embedder = KeywordEmbedder()
+
+    def point(cid: str, doc: str, language: str, review: str, text: str, vector: list[float], index="v1", version=1):
+        return VectorPoint(
+            cid, vector,
+            {"documentId": doc, "documentVersion": version, "chunkNo": 0, "language": language,
+             "title": f"标题-{doc}", "content": text, "reviewStatus": review, "indexVersion": index},
+        )
+
+    store.ensure_collection("knowledge_v1", 4)
+    store.upsert("knowledge_v1", [
+        point("c1", "doc-a", "java", "APPROVED", "多组输入读取", [1.0, 0, 0, 0]),
+        point("c2", "doc-a", "java", "APPROVED", "多组输入状态", [1.0, 0, 0, 0]),
+        point("c3", "doc-a", "java", "APPROVED", "多组输入边界", [1.0, 0, 0, 0]),
+        point("c4", "doc-b", "java", "APPROVED", "复杂度分析", [0.0, 1.0, 0, 0]),
+        point("c5", "doc-c", "python", "APPROVED", "多组输入", [1.0, 0, 0, 0]),
+        point("c6", "doc-d", "java", "REVOKED", "多组输入", [1.0, 0, 0, 0]),
+        point("c7", "doc-e", "java", "APPROVED", "旧版本多组输入", [1.0, 0, 0, 0], index="v0"),
+        point("c8", "doc-f", "general", "APPROVED", "多组输入通用", [0.8, 0.6, 0, 0]),
+    ])
+    store.switch_alias("knowledge_active", "knowledge_v1")
+    retriever = KnowledgeRetriever(
+        embedder=embedder, store=store, alias="knowledge_active", counter=counter,
+        top_k=8, threshold=0.60, max_per_document=2, max_chunks=4, max_context_tokens=3000, timeout_seconds=2.0,
+    )
+    result = await retriever.search("多组输入", language="java", index_version="v1")
+    ids = [c.chunk_id for c in result.chunks]
+    assert result.degraded is False
+    # doc-a 只保留 2 个片段；doc-b 低于阈值；doc-c 语言不符；doc-d 已撤销；doc-e 索引版本不符
+    assert ids.count("c1") + ids.count("c2") + ids.count("c3") == 2
+    assert "c4" not in ids and "c5" not in ids and "c6" not in ids and "c7" not in ids
+    # general 文档以 0.8 余弦过阈值
+    assert "c8" in ids
+    assert all(c.score >= 0.60 for c in result.chunks)
+
+    # 阈值边界：0.8 低于 0.85 时被过滤
+    strict = KnowledgeRetriever(
+        embedder=embedder, store=store, alias="knowledge_active", counter=counter,
+        top_k=8, threshold=0.85, max_per_document=2, max_chunks=4,
+    )
+    strict_result = await strict.search("多组输入", language="java", index_version="v1")
+    assert all(c.document_id == "doc-a" for c in strict_result.chunks)
+
+
+@pytest.mark.asyncio
+async def test_retriever_degrades_on_missing_alias_or_store_failure(counter):
+    class BrokenStore(InMemoryVectorStore):
+        def search(self, collection, vector, limit, query_filter):
+            raise RuntimeError("qdrant down")
+
+    embedder = KeywordEmbedder()
+    empty_store = InMemoryVectorStore()
+    retriever = KnowledgeRetriever(embedder=embedder, store=empty_store, alias="knowledge_active", counter=counter)
+    missing = await retriever.search("多组输入")
+    assert missing.degraded is True and missing.chunks == [] and missing.reason == "ALIAS_MISSING"
+
+    broken = BrokenStore()
+    broken.ensure_collection("knowledge_v1", 4)
+    broken.switch_alias("knowledge_active", "knowledge_v1")
+    retriever2 = KnowledgeRetriever(embedder=embedder, store=broken, alias="knowledge_active", counter=counter)
+    failed = await retriever2.search("多组输入")
+    assert failed.degraded is True and failed.chunks == [] and failed.reason == "RuntimeError"
+
+    class NoResultStore(InMemoryVectorStore):
+        def search(self, collection, vector, limit, query_filter):
+            return [ScoredPoint("x", 0.10, {"documentId": "d", "content": "低相关"})]
+
+    low_store = NoResultStore()
+    low_store.ensure_collection("knowledge_v1", 4)
+    low_store.switch_alias("knowledge_active", "knowledge_v1")
+    low = KnowledgeRetriever(embedder=embedder, store=low_store, alias="knowledge_active", counter=counter)
+    no_hit = await low.search("多组输入")
+    assert no_hit.degraded is True and no_hit.chunks == []
+
+
+@pytest.mark.asyncio
+async def test_revoke_document_removes_vectors_and_marks_db(engine, counter):
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    store = InMemoryVectorStore()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=KeywordEmbedder(), counter=counter, alias="knowledge_active", dimension=4,
+    )
+    docs = [make_doc("doc-1", "多组输入", "## 读取\n多组输入循环读取。")]
+    with session_scope() as session:
+        await indexer.build(docs, "v1", session=session)
+    assert store.collections["knowledge_v1"]
+    with session_scope() as session:
+        indexer.revoke_document("doc-1", session=session)
+    assert store.collections["knowledge_v1"] == {}
+    with session_scope() as session:
+        record = session.get(KnowledgeDocument, "doc-1")
+        assert record.reviewStatus == "REVOKED"
+    # 幂等
+    with session_scope() as session:
+        indexer.revoke_document("doc-1", session=session)

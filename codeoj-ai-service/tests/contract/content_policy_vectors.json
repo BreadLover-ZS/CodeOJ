@@ -1,0 +1,147 @@
+{
+  "description": "L1/L2 禁止 fenced 代码块；L3 仅允许 <=20 行的局部片段，<=30 行总计；完整程序一律拒绝",
+  "vectors": [
+    {
+      "name": "l3_local_snippet_allowed",
+      "hintLevel": 3,
+      "texts": [
+        "可以在循环里这样修正：\n```java\nint sum = 0;\nfor (int i = 0; i < n; i++) {\n    sum += a[i];\n}\nSystem.out.println(sum);\n```"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "l3_short_complete_program_rejected",
+      "hintLevel": 3,
+      "texts": [
+        "完整程序：\n```java\npublic class Main {\n  public static void main(String[] args) {\n    System.out.println(1);\n  }\n}\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "COMPLETE_PROGRAM"
+      ]
+    },
+    {
+      "name": "l3_class_without_main_rejected",
+      "hintLevel": 3,
+      "texts": [
+        "```java\nclass Main {\n    int x = 1;\n}\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "COMPLETE_PROGRAM"
+      ]
+    },
+    {
+      "name": "l1_fenced_block_rejected",
+      "hintLevel": 1,
+      "texts": [
+        "可以先看这里：\n```java\nint sum = 0;\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "FENCED_CODE_NOT_ALLOWED"
+      ]
+    },
+    {
+      "name": "l2_fenced_block_rejected",
+      "hintLevel": 2,
+      "texts": [
+        "问题在这里：\n```java\nsum = a[0];\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "FENCED_CODE_NOT_ALLOWED"
+      ]
+    },
+    {
+      "name": "l2_inline_identifier_allowed",
+      "hintLevel": 2,
+      "texts": [
+        "检查 `sum` 是否在每组数据开始时重置为 0。当前循环只执行一次。"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "l1_inline_expression_allowed",
+      "hintLevel": 1,
+      "texts": [
+        "检查循环条件 `i < n` 是否让循环只执行一次。"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "l3_unfenced_complete_program_rejected",
+      "hintLevel": 3,
+      "texts": [
+        "public class Main { public static void main(String[] args) { int a = 1; } }"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "COMPLETE_PROGRAM"
+      ]
+    },
+    {
+      "name": "l3_pseudocode_allowed",
+      "hintLevel": 3,
+      "texts": [
+        "```text\n初始化 sum = 0\n遍历数组并累加\n输出 sum\n```"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "l3_block_too_long",
+      "hintLevel": 3,
+      "texts": [
+        "```java\nint x0 = 0;\nint x1 = 1;\nint x2 = 2;\nint x3 = 3;\nint x4 = 4;\nint x5 = 5;\nint x6 = 6;\nint x7 = 7;\nint x8 = 8;\nint x9 = 9;\nint x10 = 10;\nint x11 = 11;\nint x12 = 12;\nint x13 = 13;\nint x14 = 14;\nint x15 = 15;\nint x16 = 16;\nint x17 = 17;\nint x18 = 18;\nint x19 = 19;\nint x20 = 20;\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "CODE_BLOCK_TOO_LONG"
+      ]
+    },
+    {
+      "name": "l3_total_too_long",
+      "hintLevel": 3,
+      "texts": [
+        "```java\nsum += a[0];\nsum += a[1];\nsum += a[2];\nsum += a[3];\nsum += a[4];\nsum += a[5];\nsum += a[6];\nsum += a[7];\nsum += a[8];\nsum += a[9];\nsum += a[10];\nsum += a[11];\nsum += a[12];\nsum += a[13];\nsum += a[14];\nsum += a[15];\n```\n再看第二段：\n```java\nsum += a[0];\nsum += a[1];\nsum += a[2];\nsum += a[3];\nsum += a[4];\nsum += a[5];\nsum += a[6];\nsum += a[7];\nsum += a[8];\nsum += a[9];\nsum += a[10];\nsum += a[11];\nsum += a[12];\nsum += a[13];\nsum += a[14];\nsum += a[15];\n```"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "TOTAL_CODE_TOO_LONG"
+      ]
+    },
+    {
+      "name": "l3_method_body_allowed",
+      "hintLevel": 3,
+      "texts": [
+        "```java\nint solve(int[] a) {\n    int sum = 0;\n    for (int x : a) sum += x;\n    return sum;\n}\n```"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "l3_method_body_with_main_call_allowed",
+      "hintLevel": 3,
+      "texts": [
+        "```java\nif (a.length == 0) return 0;\n```"
+      ],
+      "expectedAllowed": true,
+      "expectedViolations": []
+    },
+    {
+      "name": "unclosed_fence_l1_rejected",
+      "hintLevel": 1,
+      "texts": [
+        "看代码：\n```java\nsum = 1;"
+      ],
+      "expectedAllowed": false,
+      "expectedViolations": [
+        "FENCED_CODE_NOT_ALLOWED"
+      ]
+    }
+  ]
+}

@@ -80,5 +80,25 @@ codeoj:
     enabled: ${RELIABLE_JUDGE_ENABLED:false}
     worker-slots: ${RELIABLE_JUDGE_WORKER_SLOTS:2}
   inner-auth-secret: ${INNER_AUTH_SECRET:codeoj-default-inner-secret}
+  # AI 专属内部凭据：无默认值；未配置时所有 /inner/ai-* 接口返回 403，且 AI 功能视为禁用
+  ai-inner-auth-secret: ${AI_INNER_AUTH_SECRET:}
+  ai:
+    tutoring-enabled: ${AI_TUTORING_ENABLED:false}
+    max-attempts: ${AI_MAX_ATTEMPTS:3}
+    max-dispatches: ${AI_MAX_DISPATCHES:5}
+    queued-timeout-seconds: ${AI_QUEUED_TIMEOUT_SECONDS:30}
+    recovery-deadline-seconds: ${AI_RECOVERY_DEADLINE_SECONDS:600}
+    run-budget-seconds: ${AI_RUN_BUDGET_SECONDS:60}
+    writeback-grace-seconds: ${AI_WRITEBACK_GRACE_SECONDS:30}
+    token-budget: ${AI_TASK_TOKEN_BUDGET:120000}
+    retry-base-seconds: ${AI_RETRY_BASE_SECONDS:2}
+    retry-max-seconds: ${AI_RETRY_MAX_SECONDS:60}
+    user-rate-limit-per-hour: ${AI_USER_RATE_LIMIT_PER_HOUR:10}
+    backlog-threshold: ${AI_BACKLOG_THRESHOLD:1000}
+    recovery-delay-ms: ${AI_RECOVERY_DELAY_MS:5000}
+    relay-delay-ms: ${AI_RELAY_DELAY_MS:1000}
+    code-max-bytes: ${AI_CODE_MAX_BYTES:32768}
+    snapshot-max-bytes: ${AI_SNAPSHOT_MAX_BYTES:65536}
 # Reliable judging needs V001/V002 and old-queue cutover; async registration additionally needs V003 and per-contest cutover.
 # Scoreboard additionally needs V004 and RELIABLE_JUDGE_ENABLED=true.
+# AI tutoring additionally needs V006, RELIABLE_JUDGE_ENABLED=true, AI_TUTORING_ENABLED=true and AI_INNER_AUTH_SECRET.

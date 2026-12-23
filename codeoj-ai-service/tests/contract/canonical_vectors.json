@@ -1,0 +1,117 @@
+{
+  "algorithm": "SHA-256(canonicalJson({result, sessionUpdate}))",
+  "vectors": [
+    {
+      "name": "basic_chinese_emoji_reorder",
+      "result": {
+        "diagnosis": "  当前代码只处理了一组输入 😀  ",
+        "hintLevel": 1,
+        "hint": "先确认题目是否包含多组数据，再检查读取输入的位置。",
+        "knowledgePoints": [
+          "多组输入",
+          "循环内状态初始化",
+          "多组输入"
+        ],
+        "citations": [
+          {
+            "documentId": "java-multi-case-input",
+            "documentVersion": 2,
+            "chunkId": "c7d9e2f0-1234-4abc-8def-0123456789ab",
+            "title": "  Java 多组输入处理  ",
+            "unknownField": "ignored"
+          }
+        ],
+        "followUpQuestion": "你可以先说明：如果输入包含两组数据，当前代码会执行几次累加？",
+        "limitations": "未读取隐藏测试数据，以上判断基于公开题目和本人代码。",
+        "retrievalDegraded": false,
+        "templateDegraded": false,
+        "unknownTopLevel": "discard-me"
+      },
+      "sessionUpdate": {
+        "historySummary": null
+      },
+      "expectedResultJson": "{\"diagnosis\":\"当前代码只处理了一组输入 😀\",\"hintLevel\":1,\"hint\":\"先确认题目是否包含多组数据，再检查读取输入的位置。\",\"knowledgePoints\":[\"多组输入\",\"循环内状态初始化\"],\"citations\":[{\"documentId\":\"java-multi-case-input\",\"documentVersion\":2,\"chunkId\":\"c7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Java 多组输入处理\"}],\"followUpQuestion\":\"你可以先说明：如果输入包含两组数据，当前代码会执行几次累加？\",\"limitations\":\"未读取隐藏测试数据，以上判断基于公开题目和本人代码。\",\"retrievalDegraded\":false,\"templateDegraded\":false}",
+      "expectedCombinedJson": "{\"result\":{\"diagnosis\":\"当前代码只处理了一组输入 😀\",\"hintLevel\":1,\"hint\":\"先确认题目是否包含多组数据，再检查读取输入的位置。\",\"knowledgePoints\":[\"多组输入\",\"循环内状态初始化\"],\"citations\":[{\"documentId\":\"java-multi-case-input\",\"documentVersion\":2,\"chunkId\":\"c7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Java 多组输入处理\"}],\"followUpQuestion\":\"你可以先说明：如果输入包含两组数据，当前代码会执行几次累加？\",\"limitations\":\"未读取隐藏测试数据，以上判断基于公开题目和本人代码。\",\"retrievalDegraded\":false,\"templateDegraded\":false},\"sessionUpdate\":{\"historySummary\":null}}",
+      "expectedDigest": "cf11618af396d6bd2c35113c90ef5f971d7a590d914b80c627cec13995480787"
+    },
+    {
+      "name": "nfc_and_sorted_citations",
+      "result": {
+        "diagnosis": "检查 é 字符与空格",
+        "hintLevel": 2,
+        "hint": "提示：检查 \"sum\" 的初始化\n并确认循环边界。\t",
+        "knowledgePoints": [
+          " 循环内状态初始化 ",
+          "多组输入",
+          "循环内状态初始化"
+        ],
+        "citations": [
+          {
+            "documentId": "zeta-doc",
+            "documentVersion": 1,
+            "chunkId": "b7d9e2f0-1234-4abc-8def-0123456789ab",
+            "title": "Zeta"
+          },
+          {
+            "documentId": "alpha-doc",
+            "documentVersion": 3,
+            "chunkId": "a7d9e2f0-1234-4abc-8def-0123456789ab",
+            "title": " Alpha "
+          }
+        ],
+        "followUpQuestion": "",
+        "limitations": "无引用、无降级。",
+        "retrievalDegraded": false,
+        "templateDegraded": false
+      },
+      "sessionUpdate": {
+        "historySummary": "  已提示检查多组输入；用户尝试把读取移入循环但仍累加错误。  "
+      },
+      "expectedResultJson": "{\"diagnosis\":\"检查 é 字符与空格\",\"hintLevel\":2,\"hint\":\"提示：检查 \\\"sum\\\" 的初始化\\n并确认循环边界。\",\"knowledgePoints\":[\"循环内状态初始化\",\"多组输入\"],\"citations\":[{\"documentId\":\"alpha-doc\",\"documentVersion\":3,\"chunkId\":\"a7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Alpha\"},{\"documentId\":\"zeta-doc\",\"documentVersion\":1,\"chunkId\":\"b7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Zeta\"}],\"followUpQuestion\":\"\",\"limitations\":\"无引用、无降级。\",\"retrievalDegraded\":false,\"templateDegraded\":false}",
+      "expectedCombinedJson": "{\"result\":{\"diagnosis\":\"检查 é 字符与空格\",\"hintLevel\":2,\"hint\":\"提示：检查 \\\"sum\\\" 的初始化\\n并确认循环边界。\",\"knowledgePoints\":[\"循环内状态初始化\",\"多组输入\"],\"citations\":[{\"documentId\":\"alpha-doc\",\"documentVersion\":3,\"chunkId\":\"a7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Alpha\"},{\"documentId\":\"zeta-doc\",\"documentVersion\":1,\"chunkId\":\"b7d9e2f0-1234-4abc-8def-0123456789ab\",\"title\":\"Zeta\"}],\"followUpQuestion\":\"\",\"limitations\":\"无引用、无降级。\",\"retrievalDegraded\":false,\"templateDegraded\":false},\"sessionUpdate\":{\"historySummary\":\"已提示检查多组输入；用户尝试把读取移入循环但仍累加错误。\"}}",
+      "expectedDigest": "7743a799407ec659a09335b48710e65cea4d48f9d4c2cdfe7f6bd6d0d3327e65"
+    },
+    {
+      "name": "template_degraded_l3",
+      "result": {
+        "diagnosis": "已达到最高提示级别，请回顾相关知识点并自行尝试修改。",
+        "hintLevel": 3,
+        "hint": "可对照限制条件构造边界样例，逐步缩小问题范围。",
+        "knowledgePoints": [
+          "边界样例"
+        ],
+        "citations": [],
+        "followUpQuestion": "",
+        "limitations": "本次为受限模板降级输出，未调用模型。",
+        "retrievalDegraded": true,
+        "templateDegraded": true
+      },
+      "sessionUpdate": {
+        "historySummary": null
+      },
+      "expectedResultJson": "{\"diagnosis\":\"已达到最高提示级别，请回顾相关知识点并自行尝试修改。\",\"hintLevel\":3,\"hint\":\"可对照限制条件构造边界样例，逐步缩小问题范围。\",\"knowledgePoints\":[\"边界样例\"],\"citations\":[],\"followUpQuestion\":\"\",\"limitations\":\"本次为受限模板降级输出，未调用模型。\",\"retrievalDegraded\":true,\"templateDegraded\":true}",
+      "expectedCombinedJson": "{\"result\":{\"diagnosis\":\"已达到最高提示级别，请回顾相关知识点并自行尝试修改。\",\"hintLevel\":3,\"hint\":\"可对照限制条件构造边界样例，逐步缩小问题范围。\",\"knowledgePoints\":[\"边界样例\"],\"citations\":[],\"followUpQuestion\":\"\",\"limitations\":\"本次为受限模板降级输出，未调用模型。\",\"retrievalDegraded\":true,\"templateDegraded\":true},\"sessionUpdate\":{\"historySummary\":null}}",
+      "expectedDigest": "bbfa7d5deb3acbe4e98978114a39d090b53cf447bc4f53c8efdbc65e580a0b4f"
+    },
+    {
+      "name": "control_chars_and_backslash",
+      "result": {
+        "diagnosis": "检查\\路径与\u0001控制字符",
+        "hintLevel": 1,
+        "hint": "先看第一组数据\r\n再看第二组数据。",
+        "knowledgePoints": [],
+        "citations": [],
+        "followUpQuestion": "如果输入是空的，会发生什么？",
+        "limitations": "未检索到可靠知识依据，以上为有限提示。",
+        "retrievalDegraded": true,
+        "templateDegraded": false
+      },
+      "sessionUpdate": {
+        "historySummary": "摘要\t含制表符\n与换行"
+      },
+      "expectedResultJson": "{\"diagnosis\":\"检查\\\\路径与\\u0001控制字符\",\"hintLevel\":1,\"hint\":\"先看第一组数据\\r\\n再看第二组数据。\",\"knowledgePoints\":[],\"citations\":[],\"followUpQuestion\":\"如果输入是空的，会发生什么？\",\"limitations\":\"未检索到可靠知识依据，以上为有限提示。\",\"retrievalDegraded\":true,\"templateDegraded\":false}",
+      "expectedCombinedJson": "{\"result\":{\"diagnosis\":\"检查\\\\路径与\\u0001控制字符\",\"hintLevel\":1,\"hint\":\"先看第一组数据\\r\\n再看第二组数据。\",\"knowledgePoints\":[],\"citations\":[],\"followUpQuestion\":\"如果输入是空的，会发生什么？\",\"limitations\":\"未检索到可靠知识依据，以上为有限提示。\",\"retrievalDegraded\":true,\"templateDegraded\":false},\"sessionUpdate\":{\"historySummary\":\"摘要\\t含制表符\\n与换行\"}}",
+      "expectedDigest": "17fe4205b8142a94a09b40a42e592f057abab2a97d2da32d8b361f53d7721f7f"
+    }
+  ]
+}

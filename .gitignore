@@ -10,3 +10,9 @@ output/
 __pycache__/
 *.pyc
 *.pyo
+
+# 个人面试复盘（仅保留本地）
+面试复盘/
+
+# Python 打包生成物
+*.egg-info/
