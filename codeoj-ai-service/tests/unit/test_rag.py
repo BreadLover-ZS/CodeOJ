@@ -8,7 +8,7 @@ from app.core.tokens import TokenCounter
 from app.rag.chunker import chunk_document
 from app.rag.indexer import KnowledgeIndexer, SourceDocument, load_manifest
 from app.rag.retriever import KnowledgeRetriever
-from app.rag.vector_store import InMemoryVectorStore, ScoredPoint, VectorPoint
+from app.rag.vector_store import InMemoryVectorStore, QdrantVectorStore, ScoredPoint, VectorPoint
 
 
 class KeywordEmbedder:
@@ -30,6 +30,18 @@ class KeywordEmbedder:
                 vec[-1] = 1.0
             vectors.append(vec)
         return vectors
+
+
+async def make_verify_queries(embedder, pairs: list[tuple[str, str]]) -> list[tuple[str, list[float], str]]:
+    """把 (query, expectedDocumentId) 扩展/编码为 >=10 条验证查询。"""
+    texts = [text for text, _ in pairs]
+    expected = [doc_id for _, doc_id in pairs]
+    while len(texts) < 10:
+        idx = len(texts) % len(pairs)
+        texts.append(pairs[idx][0] + f" #{len(texts)}")
+        expected.append(pairs[idx][1])
+    vectors = await embedder.embed(texts)
+    return [(text, vector, doc_id) for text, vector, doc_id in zip(texts, vectors, expected)]
 
 
 def make_doc(document_id: str, title: str, content: str, language: str = "java", version: int = 1) -> SourceDocument:
@@ -77,6 +89,19 @@ def test_project_knowledge_manifest_is_reviewed_and_parseable(counter):
     assert total_chunks >= len(docs)
 
 
+def test_project_verify_queries_meet_gate():
+    import json
+    from pathlib import Path
+
+    knowledge = Path(__file__).resolve().parents[2] / "knowledge"
+    docs = load_manifest(knowledge)
+    payload = json.loads((knowledge / "verify_queries.json").read_text(encoding="utf-8"))
+    queries = payload["queries"]
+    assert len(queries) >= 10
+    ids = {doc.document_id for doc in docs}
+    assert all(item["query"].strip() and item["expectedDocumentId"] in ids for item in queries)
+
+
 @pytest.mark.asyncio
 async def test_indexer_builds_new_collection_switches_alias_and_is_idempotent(engine, counter):
     from app.models.db import KnowledgeDocument
@@ -94,10 +119,14 @@ async def test_indexer_builds_new_collection_switches_alias_and_is_idempotent(en
         make_doc("doc-draft", "草稿", "未审核内容", version=1),
     ]
     docs[2].review_status = "DRAFT"
+    verify_v1 = await make_verify_queries(
+        embedder, [("多组输入 检索", "doc-multi"), ("复杂度 检索", "doc-tle")]
+    )
     with session_scope() as session:
-        result = await indexer.build(docs, "v1", session=session)
+        result = await indexer.build(docs, "v1", session=session, verify_queries=verify_v1)
     assert result["ok"] is True
     assert result["collection"] == "knowledge_v1"
+    assert result["verified"] >= 10
     assert store.alias_collection("knowledge_active") == "knowledge_v1"
     assert "doc-draft" not in result["documents"]
     first_count = len(store.collections["knowledge_v1"])
@@ -109,16 +138,42 @@ async def test_indexer_builds_new_collection_switches_alias_and_is_idempotent(en
         assert all(d.indexedVersion == "v1" for d in stored_docs)
     # 重复构建同一版本：相同 point id 幂等 upsert，不产生重复向量
     with session_scope() as session:
-        await indexer.build(docs[:2], "v1", session=session)
+        await indexer.build(docs[:2], "v1", session=session, verify_queries=verify_v1)
     assert len(store.collections["knowledge_v1"]) == first_count
 
     # 新版本：旧版本文档向量被删除
     updated = make_doc("doc-multi", "多组输入", "## 读取\n新版说明：多组输入循环读取。", version=2)
+    verify_v2 = await make_verify_queries(embedder, [("多组输入 版本2", "doc-multi")])
     with session_scope() as session:
-        await indexer.build([updated], "v2", session=session)
+        await indexer.build([updated], "v2", session=session, verify_queries=verify_v2)
     v2_points = store.collections["knowledge_v2"].values()
     assert all(p.payload["documentVersion"] == 2 for p in v2_points)
     assert store.alias_collection("knowledge_active") == "knowledge_v2"
+
+
+@pytest.mark.asyncio
+async def test_indexer_requires_verification_and_keeps_old_alias_on_failure(counter):
+    store = InMemoryVectorStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs = [make_doc("doc-multi", "多组输入", "## 读取\n多组输入循环读取。")]
+    insufficient = await indexer.build(docs, "v1", verify_queries=[("多组输入", [1.0, 0, 0, 0], "doc-multi")])
+    assert insufficient["ok"] is False
+    assert store.collection_exists("knowledge_v1") is False
+    assert store.alias_collection("knowledge_active") is None
+
+    good = await make_verify_queries(embedder, [("多组输入", "doc-multi")])
+    built = await indexer.build(docs, "v1", verify_queries=good)
+    assert built["ok"] is True
+    # 新版本抽样验证未命中预期文档：失败并清理新集合，旧别名继续服务
+    wrong = await make_verify_queries(embedder, [("多组输入", "doc-not-exist")])
+    failed = await indexer.build(docs, "v2", verify_queries=wrong)
+    assert failed["ok"] is False and failed["errors"]
+    assert store.collection_exists("knowledge_v2") is False
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
 
 
 @pytest.mark.asyncio
@@ -158,6 +213,11 @@ async def test_retriever_threshold_filters_dedupe_and_budget(counter):
     # general 文档以 0.8 余弦过阈值
     assert "c8" in ids
     assert all(c.score >= 0.60 for c in result.chunks)
+    # 未显式传入 index_version 时也必须按活动别名版本过滤（knowledge_v1 → v1）
+    implicit = await retriever.search("多组输入", language="java")
+    assert retriever.active_index_version() == "v1"
+    assert "c7" not in [c.chunk_id for c in implicit.chunks]
+    assert "c8" in [c.chunk_id for c in implicit.chunks]
 
     # 阈值边界：0.8 低于 0.85 时被过滤
     strict = KnowledgeRetriever(
@@ -209,8 +269,9 @@ async def test_revoke_document_removes_vectors_and_marks_db(engine, counter):
         store=store, embedder=KeywordEmbedder(), counter=counter, alias="knowledge_active", dimension=4,
     )
     docs = [make_doc("doc-1", "多组输入", "## 读取\n多组输入循环读取。")]
+    verify = await make_verify_queries(KeywordEmbedder(), [("多组输入", "doc-1")])
     with session_scope() as session:
-        await indexer.build(docs, "v1", session=session)
+        await indexer.build(docs, "v1", session=session, verify_queries=verify)
     assert store.collections["knowledge_v1"]
     with session_scope() as session:
         indexer.revoke_document("doc-1", session=session)
@@ -221,3 +282,39 @@ async def test_revoke_document_removes_vectors_and_marks_db(engine, counter):
     # 幂等
     with session_scope() as session:
         indexer.revoke_document("doc-1", session=session)
+
+
+def test_qdrant_adapter_uses_global_alias_scan_and_atomic_typed_switch():
+    from qdrant_client import models
+
+    class FakeQdrantClient:
+        def __init__(self):
+            self.aliases = [
+                models.AliasDescription(alias_name="knowledge_active", collection_name="knowledge_v1")
+            ]
+            self.operations = None
+
+        def get_aliases(self):
+            return models.CollectionsAliasesResponse(aliases=list(self.aliases))
+
+        def update_collection_aliases(self, change_aliases_operations):
+            self.operations = list(change_aliases_operations)
+            self.aliases = [
+                models.AliasDescription(alias_name="knowledge_active", collection_name="knowledge_v2")
+            ]
+            return True
+
+    fake = FakeQdrantClient()
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.client = fake
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    store.switch_alias("knowledge_active", "knowledge_v2")
+    assert len(fake.operations) == 2
+    assert isinstance(fake.operations[0], models.DeleteAliasOperation)
+    assert isinstance(fake.operations[1], models.CreateAliasOperation)
+    assert fake.operations[1].create_alias.collection_name == "knowledge_v2"
+    assert fake.operations[1].create_alias.alias_name == "knowledge_active"
+    assert store.alias_collection("knowledge_active") == "knowledge_v2"
+    # 已指向目标集合时不重复操作
+    store.switch_alias("knowledge_active", "knowledge_v2")
+    assert len(fake.operations) == 2

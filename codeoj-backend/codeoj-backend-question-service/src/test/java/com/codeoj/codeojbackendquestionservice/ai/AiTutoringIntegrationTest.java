@@ -86,6 +86,11 @@ class AiTutoringIntegrationTest {
         AiInnerService aiInnerService(AiRepository repository, AiTaskCommands commands) {
             return new AiInnerService(repository, commands);
         }
+
+        @Bean
+        AiAdminService aiAdminService(JdbcTemplate jdbc) {
+            return new AiAdminService(jdbc);
+        }
     }
 
     public static class H2Clock {
@@ -102,6 +107,7 @@ class AiTutoringIntegrationTest {
     @Autowired AiTaskCommands commands;
     @Autowired AiTutoringService service;
     @Autowired AiInnerService inner;
+    @Autowired AiAdminService admin;
 
     private static final ObjectMapper MAPPER = AiJson.mapper();
     private static final long USER = 10L;
@@ -957,4 +963,51 @@ class AiTutoringIntegrationTest {
                 () -> service.followUp(OTHER, sessionId, followBody("越权", "EXPLAIN", "key-other-99", 1))).getErrorCode());
         assertEquals(0, ((Number) service.listSessions(OTHER, 0, 20).get("total")).intValue());
     }
+    @Test
+    void adminDeleteCascadesSessionAndReturnsTaskIds() {
+        eligible(6001L, USER, "WA");
+        AiTutoringTransactions.Outcome created = service.createFirst(USER, firstBody(6001L, "key-admin-0001"));
+        String sessionId = (String) created.body.get("sessionId");
+        String taskId = (String) created.body.get("taskId");
+        jdbc.update("INSERT INTO ai_tutoring_message(messageId,sessionId,taskId,role,sequenceNo,userContent,resultPayload,createdAt)"
+                + " VALUES('msg-admin-1',?,?, 'ASSISTANT',1,NULL,'{}',?)", sessionId, taskId, repository.now());
+        jdbc.update("INSERT INTO ai_task_audit(id,taskId,action,reason,beforeVersion,afterVersion,createdAt)"
+                + " VALUES('audit-admin-1',?, 'TERMINATE','test',0,1,?)", taskId, repository.now());
+
+        Map<String, Object> deleted = admin.deleteSession(sessionId);
+        assertEquals(Collections.singletonList(taskId), deleted.get("taskIds"));
+        assertEquals(1, deleted.get("deletedSessions"));
+        assertEquals(1, deleted.get("deletedTasks"));
+        assertEquals(1, deleted.get("deletedMessages"));
+        assertEquals(1, deleted.get("deletedOutbox"));
+        assertEquals(2, deleted.get("deletedAudit"));
+        assertEquals(0, count("ai_tutoring_session", "sessionId", sessionId));
+        assertEquals(0, count("ai_tutoring_task", "taskId", taskId));
+        assertEquals(0, count("ai_tutoring_message", "taskId", taskId));
+        assertEquals(0, count("ai_task_outbox", "taskId", taskId));
+        assertEquals(0, count("ai_task_audit", "taskId", taskId));
+        // 幂等：重复删除返回空统计
+        assertEquals(0, admin.deleteSession(sessionId).get("deletedSessions"));
+    }
+
+    @Test
+    void adminDeleteByUserRemovesAllSessionsAndReturnsTaskIds() {
+        eligible(6002L, USER, "WA");
+        eligible(6003L, USER, "WA");
+        AiTutoringTransactions.Outcome first = service.createFirst(USER, firstBody(6002L, "key-admin-user1"));
+        AiTutoringTransactions.Outcome second = service.createFirst(USER, firstBody(6003L, "key-admin-user2"));
+        Map<String, Object> deleted = admin.deleteUser(USER);
+        assertTrue(((List<?>) deleted.get("taskIds")).containsAll(
+                Arrays.asList(first.body.get("taskId"), second.body.get("taskId"))));
+        assertEquals(2, deleted.get("deletedSessions"));
+        assertEquals(0, count("ai_tutoring_session", "userId", USER));
+        assertEquals(0, count("ai_tutoring_task", "userId", USER));
+    }
+
+    private int count(String table, String column, Object value) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM " + table + " WHERE " + column + " = ?", Integer.class, value);
+        return count == null ? 0 : count;
+    }
+
 }

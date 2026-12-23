@@ -531,13 +531,28 @@ def build_graph(deps: AgentDeps):
             (c["documentId"], int(c["documentVersion"]), c["chunkId"])
             for c in (state.get("retrievalChunks") or [])
         }
+        def require_degraded_flag(validation):
+            # 9.3/12.3：本轮实际检索降级（失败/跳过/无结果）时 retrievalDegraded 必须为 true
+            if (
+                validation.ok
+                and state.get("retrievalDegraded")
+                and validation.result is not None
+                and not validation.result.get("retrievalDegraded")
+            ):
+                validation.ok = False
+                validation.result = None
+                validation.violations = list(validation.violations) + ["RETRIEVAL_DEGRADED_REQUIRED"]
+            return validation
+
         if parsed is None:
             violations = ["SCHEMA:INVALID_JSON"]
             updates.update(result=None, validationViolations=violations, parsedCandidate=None)
             return updates
         if state.get("templateDegraded"):
             # 模板输出不再进入修复/再次降级循环
-            validation = validate_result(parsed, int(state.get("allowedHintLevel", 1)), allowed)
+            validation = require_degraded_flag(
+                validate_result(parsed, int(state.get("allowedHintLevel", 1)), allowed)
+            )
             if validation.ok:
                 updates.update(result=validation.result, validationViolations=[])
             else:
@@ -546,7 +561,9 @@ def build_graph(deps: AgentDeps):
                     fallbackReason="OUTPUT_INVALID", errorCode="AI_OUTPUT_INVALID",
                 )
             return updates
-        validation = validate_result(parsed, int(state.get("allowedHintLevel", 1)), allowed)
+        validation = require_degraded_flag(
+            validate_result(parsed, int(state.get("allowedHintLevel", 1)), allowed)
+        )
         citation_invalid = int(state.get("citationInvalidCount", 0)) + validation.citation_invalid
         if validation.citation_invalid:
             metrics.inc("ai_citation_invalid_total", validation.citation_invalid)
@@ -571,7 +588,9 @@ def build_graph(deps: AgentDeps):
                 sanitized["limitations"] = combined[:300]
             if not str(sanitized.get("limitations") or "").strip():
                 sanitized["limitations"] = note
-            second = validate_result(sanitized, int(state.get("allowedHintLevel", 1)), allowed)
+            second = require_degraded_flag(
+                validate_result(sanitized, int(state.get("allowedHintLevel", 1)), allowed)
+            )
             if second.ok:
                 updates.update(
                     result=second.result, validationViolations=[], citationInvalidCount=citation_invalid,
@@ -836,6 +855,7 @@ def initial_state(
     deadline_at: float,
     trace_id: str,
     session_id: str = "",
+    index_version: str = "",
 ) -> TutoringState:
     return {
         "taskId": task_id,
@@ -878,7 +898,7 @@ def initial_state(
         "persisted": False,
         "promptVersion": settings.prompt_version,
         "model": settings.model_name,
-        "indexVersion": "",
+        "indexVersion": index_version,
         "embeddingModel": settings.embedding_model,
         "traceId": trace_id,
     }

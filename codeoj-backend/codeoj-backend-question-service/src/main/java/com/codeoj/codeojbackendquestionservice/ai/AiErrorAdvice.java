@@ -56,7 +56,7 @@ class AiTutoringAdvice {
 }
 
 @Slf4j
-@RestControllerAdvice(assignableTypes = AiInnerController.class)
+@RestControllerAdvice(assignableTypes = {AiInnerController.class, AiAdminController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class AiInnerAdvice {
     @ExceptionHandler(AiApiException.class)

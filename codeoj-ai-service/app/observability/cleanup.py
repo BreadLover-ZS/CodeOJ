@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.engine import Engine
 
 from app.core.config import Settings
@@ -23,6 +23,34 @@ class CleanupResult:
     tool_calls: int
     model_calls: int
     runs: int
+
+
+@dataclass
+class PurgeResult:
+    task_id: str
+    snapshots: int
+    tool_calls: int
+    model_calls: int
+    runs: int
+
+
+def purge_task(engine: Engine, task_id: str) -> PurgeResult:
+    """17.3 管理删除流程：按 taskId 清理 Python run/tool/model 记录与上下文快照（幂等）。"""
+    run_ids = select(AgentRun.runId).where(AgentRun.taskId == task_id)
+    with engine.begin() as conn:
+        snapshots = conn.execute(
+            delete(AgentContextSnapshot).where(AgentContextSnapshot.runId.in_(run_ids))
+        ).rowcount or 0
+        tool_calls = conn.execute(
+            delete(AgentToolCall).where(AgentToolCall.runId.in_(run_ids))
+        ).rowcount or 0
+        model_calls = conn.execute(
+            delete(AgentModelCall).where(AgentModelCall.taskId == task_id)
+        ).rowcount or 0
+        runs = conn.execute(delete(AgentRun).where(AgentRun.taskId == task_id)).rowcount or 0
+    logger.info("admin purge task completed: taskId=%s runs=%s", task_id, runs,
+                extra={"justification": "admin_delete"})
+    return PurgeResult(task_id, snapshots, tool_calls, model_calls, runs)
 
 
 def cleanup_expired(engine: Engine, settings: Settings, now: datetime | None = None) -> CleanupResult:
@@ -71,10 +99,23 @@ def metrics_inc_cleanup_success() -> None:
     metrics.inc("ai_retention_cleanup_total")
 
 
-if __name__ == "__main__":  # 手动执行：python -m app.observability.cleanup
+if __name__ == "__main__":  # 手动执行：python -m app.observability.cleanup [--task-id <id> ...]
+    import argparse
+    import json as json_module
+
     from app.repositories import db as db_module
 
+    parser = argparse.ArgumentParser(description="CodeOJ AI 数据保留清理 / 管理删除")
+    parser.add_argument(
+        "--task-id", action="append", default=[],
+        help="按 taskId 管理删除 Python run/账本/快照（可重复传入；Java 侧由 /inner/admin/ai-tutoring 删除）",
+    )
+    args = parser.parse_args()
     cfg = Settings()
     engine = db_module.init_engine(cfg.database_url)
-    outcome = cleanup_expired(engine, cfg)
-    print(outcome)
+    if args.task_id:
+        outcomes = [purge_task(engine, task_id) for task_id in args.task_id]
+        print(json_module.dumps([outcome.__dict__ for outcome in outcomes], ensure_ascii=False))
+    else:
+        outcome = cleanup_expired(engine, cfg)
+        print(outcome)

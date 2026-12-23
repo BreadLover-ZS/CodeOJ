@@ -11,7 +11,7 @@ from app.core.errors import ModelError
 from app.core.model_client import ModelResponse, OpenAIChatClient
 from app.core.timeutil import utcnow
 from app.models.db import AgentContextSnapshot, AgentModelCall, AgentRun, AgentToolCall
-from app.observability.cleanup import cleanup_expired
+from app.observability.cleanup import cleanup_expired, purge_task
 from app.observability.logging import metrics
 from app.repositories.db import session_scope
 
@@ -72,6 +72,44 @@ def test_cleanup_deletes_expired_snapshots_and_old_runs(settings, engine):
         assert [s.id for s in snaps] == ["fresh-snap"]
         runs = list(session.execute(select(AgentRun)).scalars())
         assert [r.runId for r in runs] == ["run-new"]
+
+
+def test_purge_task_deletes_runs_ledger_tools_and_snapshots_only_for_target(engine):
+    now = utcnow()
+    with session_scope() as session:
+        for task_id, run_id in (("task-purge", "run-purge"), ("task-keep", "run-keep")):
+            session.add(AgentRun(
+                runId=run_id, taskId=task_id, runGeneration=1, sessionId="s1",
+                graphNode="persist_and_complete", status="SUCCEEDED",
+                promptVersion="tutoring-v1", model="m", indexVersion="v1", embeddingModel="e",
+                allowedHintLevel=1, sessionVersion=1, traceId="t1",
+                startedAt=now, deadlineAt=now + timedelta(seconds=60), finishedAt=now,
+            ))
+            session.add(AgentToolCall(
+                id=f"tool-{run_id}", runId=run_id, callNo=1, toolName="get_tutoring_context",
+                argsDigest="a" * 64, status="SUCCEEDED", latencyMs=5, createdAt=now,
+            ))
+            session.add(AgentModelCall(
+                id=f"model-{run_id}", runId=run_id, taskId=task_id, callNo=1, purpose="PLAN",
+                model="m", ledgerState="SETTLED", estimationMode="TOKENIZER",
+                reservedInputTokens=10, reservedOutputTokens=10, settledTokens=20,
+                startedAt=now, settledAt=now,
+            ))
+            session.add(AgentContextSnapshot(
+                id=f"snap-{run_id}", runId=run_id, kind="FINAL_PROMPT", payload="{}",
+                createdAt=now, expiresAt=now + timedelta(days=7),
+            ))
+
+    result = purge_task(engine, "task-purge")
+    assert result.runs == 1 and result.tool_calls == 1 and result.model_calls == 1 and result.snapshots == 1
+    with session_scope() as session:
+        assert [r.runId for r in session.execute(select(AgentRun)).scalars()] == ["run-keep"]
+        assert [t.id for t in session.execute(select(AgentToolCall)).scalars()] == ["tool-run-keep"]
+        assert [m.id for m in session.execute(select(AgentModelCall)).scalars()] == ["model-run-keep"]
+        assert [s.id for s in session.execute(select(AgentContextSnapshot)).scalars()] == ["snap-run-keep"]
+    # 幂等
+    again = purge_task(engine, "task-purge")
+    assert again.runs == 0 and again.model_calls == 0 and again.tool_calls == 0 and again.snapshots == 0
 
 
 @pytest.mark.asyncio

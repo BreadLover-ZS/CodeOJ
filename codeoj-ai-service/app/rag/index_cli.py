@@ -21,6 +21,33 @@ from app.repositories import db as db_module
 from app.repositories.db import session_scope
 
 
+async def _load_verify_queries(
+    knowledge_dir: Path, embedder: OpenAIEmbeddingClient, document_ids: set[str]
+) -> list[tuple[str, list[float], str]]:
+    path = knowledge_dir / "verify_queries.json"
+    if not path.exists():
+        raise SystemExit(f"缺少抽样验证查询文件：{path}（12.2/12.5 要求 ≥10 条固定查询）")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    queries = payload.get("queries") if isinstance(payload, dict) else None
+    if not isinstance(queries, list) or len(queries) < 10:
+        raise SystemExit("抽样验证查询必须 ≥10 条（12.2/12.5 门禁）")
+    texts: list[str] = []
+    expected: list[str] = []
+    for item in queries:
+        if not isinstance(item, dict):
+            raise SystemExit("抽样验证查询格式错误")
+        text = str(item.get("query") or "").strip()
+        document_id = str(item.get("expectedDocumentId") or "").strip()
+        if not text or document_id not in document_ids:
+            raise SystemExit(f"抽样验证查询无效：{item}")
+        texts.append(text)
+        expected.append(document_id)
+    vectors = await embedder.embed(texts)
+    if len(vectors) != len(texts):
+        raise SystemExit("抽样验证查询 Embedding 数量不匹配")
+    return [(text, vector, document_id) for text, vector, document_id in zip(texts, vectors, expected)]
+
+
 async def _build(index_version: str, knowledge_dir: Path, with_db: bool) -> None:
     settings = get_settings()
     counter = TokenCounter(settings.model_tokenizer, settings.tokenizer_margin_tokens)
@@ -42,12 +69,17 @@ async def _build(index_version: str, knowledge_dir: Path, with_db: bool) -> None
         chunk_overlap_tokens=settings.chunk_overlap_tokens,
     )
     documents = load_manifest(knowledge_dir)
+    verify_queries = await _load_verify_queries(
+        knowledge_dir, embedder, {doc.document_id for doc in documents}
+    )
     if with_db:
         db_module.init_engine(settings.database_url)
         with session_scope() as session:
-            result = await indexer.build(documents, index_version, session=session)
+            result = await indexer.build(
+                documents, index_version, session=session, verify_queries=verify_queries
+            )
     else:
-        result = await indexer.build(documents, index_version)
+        result = await indexer.build(documents, index_version, verify_queries=verify_queries)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not result["ok"]:
         raise SystemExit(1)

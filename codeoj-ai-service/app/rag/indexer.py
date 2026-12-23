@@ -86,61 +86,96 @@ class KnowledgeIndexer:
         index_version: str,
         *,
         session: Session | None = None,
-        verify_query: tuple[str, list[float]] | None = None,
+        verify_queries: list[tuple[str, list[float], str]] | None = None,
+        min_verify_queries: int = 10,
     ) -> dict[str, Any]:
-        """构建新物理集合 knowledge_v{n}；校验通过后切换别名，失败保留旧别名。"""
+        """构建新物理集合 knowledge_v{n}；抽样验证通过后才切换别名，失败保留旧别名并清理新集合。"""
         collection = f"knowledge_{index_version}"
+        verify_queries = verify_queries or []
+        if len(verify_queries) < min_verify_queries:
+            return {
+                "ok": False, "collection": collection, "documents": [],
+                "errors": [f"抽样验证查询不足 {min_verify_queries} 条（12.2/12.5 门禁）"],
+            }
+        active = self.store.alias_collection(self.alias)
+        target_active = active == collection
+        if self.store.collection_exists(collection) and not target_active:
+            # 上次失败残留的非活动集合：清理后重建，保证同一版本重复构建不产生脏向量。
+            self.store.delete_collection(collection)
         self.store.ensure_collection(collection, self.dimension)
         indexed_docs: list[str] = []
+        pending_rows: list[tuple[SourceDocument, list[Chunk]]] = []
         errors: list[str] = []
-        for doc in documents:
-            if doc.review_status != "APPROVED":
-                continue
-            chunks: list[Chunk] = chunk_document(
-                doc.document_id,
-                doc.document_version,
-                doc.content,
-                self.counter,
-                max_tokens=self.chunk_max_tokens,
-                overlap_tokens=self.chunk_overlap_tokens,
-            )
-            vectors = await self.embedder.embed([c.content for c in chunks])
-            points = [
-                VectorPoint(
-                    id=chunk.chunk_id,
-                    vector=vector,
-                    payload={
-                        "documentId": doc.document_id,
-                        "documentVersion": doc.document_version,
-                        "chunkNo": chunk.chunk_no,
-                        "language": doc.language,
-                        "tags": doc.tags,
-                        "title": doc.title,
-                        "content": chunk.content,
-                        "reviewStatus": doc.review_status,
-                        "indexVersion": index_version,
-                    },
+        try:
+            for doc in documents:
+                if doc.review_status != "APPROVED":
+                    continue
+                chunks: list[Chunk] = chunk_document(
+                    doc.document_id,
+                    doc.document_version,
+                    doc.content,
+                    self.counter,
+                    max_tokens=self.chunk_max_tokens,
+                    overlap_tokens=self.chunk_overlap_tokens,
                 )
-                for chunk, vector in zip(chunks, vectors)
-            ]
-            self.store.upsert(collection, points)
-            # 同文档只保留最新 APPROVED 版本
-            self.store.delete_old_versions(collection, doc.document_id, doc.document_version)
-            indexed_docs.append(doc.document_id)
-            if session is not None:
-                self._record_db(session, doc, chunks, index_version)
-        if indexed_docs and verify_query is not None:
-            text, vector = verify_query
-            hits = self.store.search(collection, vector, 1, {"reviewStatus": "APPROVED", "indexVersion": index_version})
-            if not hits:
-                errors.append(f"抽样检索失败: {text}")
+                vectors = await self.embedder.embed([c.content for c in chunks])
+                points = [
+                    VectorPoint(
+                        id=chunk.chunk_id,
+                        vector=vector,
+                        payload={
+                            "documentId": doc.document_id,
+                            "documentVersion": doc.document_version,
+                            "chunkNo": chunk.chunk_no,
+                            "language": doc.language,
+                            "tags": doc.tags,
+                            "title": doc.title,
+                            "content": chunk.content,
+                            "reviewStatus": doc.review_status,
+                            "indexVersion": index_version,
+                        },
+                    )
+                    for chunk, vector in zip(chunks, vectors)
+                ]
+                self.store.upsert(collection, points)
+                # 同文档只保留最新 APPROVED 版本
+                self.store.delete_old_versions(collection, doc.document_id, doc.document_version)
+                indexed_docs.append(doc.document_id)
+                pending_rows.append((doc, chunks))
+            if not indexed_docs:
+                errors.append("没有 APPROVED 文档可入库")
+            # 12.2/12.5：至少 10 条固定查询命中预期文档后才允许切换别名
+            for text, vector, expected_document_id in verify_queries:
+                hits = self.store.search(
+                    collection, vector, 5,
+                    {"reviewStatus": "APPROVED", "indexVersion": index_version},
+                )
+                if not any(
+                    str((hit.payload or {}).get("documentId", "")) == expected_document_id
+                    for hit in hits
+                ):
+                    errors.append(f"抽样检索未命中预期文档: {text} -> {expected_document_id}")
+        except Exception:
+            if not target_active and self.store.collection_exists(collection):
+                self.store.delete_collection(collection)
+            raise
         if errors:
+            if not target_active and self.store.collection_exists(collection):
+                self.store.delete_collection(collection)
             return {"ok": False, "collection": collection, "errors": errors, "documents": indexed_docs}
-        if indexed_docs:
+        try:
+            if session is not None:
+                for doc, chunks in pending_rows:
+                    self._record_db(session, doc, chunks, index_version)
+                session.flush()
             self.store.switch_alias(self.alias, collection)
-        if session is not None:
-            session.flush()
-        return {"ok": True, "collection": collection, "errors": [], "documents": indexed_docs}
+        except Exception as exc:
+            if session is not None:
+                session.rollback()
+            if not target_active and self.store.collection_exists(collection):
+                self.store.delete_collection(collection)
+            return {"ok": False, "collection": collection, "errors": [f"别名切换失败: {exc}"], "documents": indexed_docs}
+        return {"ok": True, "collection": collection, "errors": [], "documents": indexed_docs, "verified": len(verify_queries)}
 
     def _record_db(self, session: Session, doc: SourceDocument, chunks: list[Chunk], index_version: str) -> None:
         now: datetime = utcnow()

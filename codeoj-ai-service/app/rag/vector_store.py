@@ -23,6 +23,8 @@ class ScoredPoint:
 
 class VectorStore(Protocol):
     def ensure_collection(self, collection: str, dimension: int) -> None: ...
+    def collection_exists(self, collection: str) -> bool: ...
+    def delete_collection(self, collection: str) -> None: ...
     def upsert(self, collection: str, points: list[VectorPoint]) -> None: ...
     def delete_document(self, collection: str, document_id: str) -> None: ...
     def delete_old_versions(self, collection: str, document_id: str, keep_version: int) -> None: ...
@@ -61,6 +63,15 @@ class InMemoryVectorStore:
 
     def ensure_collection(self, collection: str, dimension: int) -> None:
         self.collections.setdefault(collection, {})
+
+    def collection_exists(self, collection: str) -> bool:
+        return collection in self.collections
+
+    def delete_collection(self, collection: str) -> None:
+        self.collections.pop(collection, None)
+        for alias, target in list(self.aliases.items()):
+            if target == collection:
+                del self.aliases[alias]
 
     def upsert(self, collection: str, points: list[VectorPoint]) -> None:
         bucket = self.collections.setdefault(collection, {})
@@ -113,6 +124,12 @@ class QdrantVectorStore:
                 collection_name=collection,
                 vectors_config=models.VectorParams(size=dimension, distance=models.Distance.COSINE),
             )
+
+    def collection_exists(self, collection: str) -> bool:
+        return bool(self.client.collection_exists(collection))
+
+    def delete_collection(self, collection: str) -> None:
+        self.client.delete_collection(collection_name=collection)
 
     def upsert(self, collection: str, points: list[VectorPoint]) -> None:
         from qdrant_client import models
@@ -176,20 +193,31 @@ class QdrantVectorStore:
         return [ScoredPoint(str(p.id), float(p.score), dict(p.payload or {})) for p in response.points]
 
     def switch_alias(self, alias: str, collection: str) -> None:
-        try:
-            self.client.delete_alias(alias_name=alias)
-        except Exception:
-            pass
-        self.client.update_collection_aliases(
-            change_aliases_operations=[{"create_alias": {"collection_name": collection, "alias_name": alias}}]
+        """单次 update_collection_aliases 请求内完成删旧+建新（原子切换），避免别名空窗。"""
+        from qdrant_client import models
+
+        current = self.alias_collection(alias)
+        if current == collection:
+            return
+        operations: list[Any] = []
+        if current:
+            operations.append(
+                models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=alias))
+            )
+        operations.append(
+            models.CreateAliasOperation(
+                create_alias=models.CreateAlias(collection_name=collection, alias_name=alias)
+            )
         )
+        self.client.update_collection_aliases(change_aliases_operations=operations)
 
     def alias_collection(self, alias: str) -> str | None:
+        # get_collection_aliases 的参数是物理集合名，不能传别名；这里用全局 get_aliases 扫描。
         try:
-            aliases = self.client.get_collection_aliases(collection_name=alias)
+            aliases = self.client.get_aliases()
         except Exception:
             return None
-        for description in getattr(aliases, "aliases", []):
+        for description in getattr(aliases, "aliases", []) or []:
             if getattr(description, "alias_name", None) == alias:
                 return getattr(description, "collection_name", None)
         return None

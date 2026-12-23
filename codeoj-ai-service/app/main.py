@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.routes import router
-from app.bootstrap import AppContainer, build_container
+from app.bootstrap import AppContainer, build_container, verify_broker_dependencies, verify_database
 from app.consumer.worker import RabbitConsumer, RedisRedeliveryTracker, TaskConsumer
 from app.core.config import Settings, get_settings
 from app.observability.cleanup import retention_loop
@@ -27,6 +27,9 @@ def create_app(settings: Settings | None = None, start_consumer: bool = True) ->
         settings_ = settings or get_settings()
         configure_logging(settings_.log_level)
         container = build_container(settings_)
+        verify_database(settings_, container.engine)
+        if start_consumer and settings_.ai_tutoring_enabled:
+            await verify_broker_dependencies(settings_)
         logger.info("ai service started", extra={"justification": "startup"})
         cleanup_task = asyncio.create_task(
             retention_loop(container.engine, settings_, settings_.cleanup_interval_seconds)

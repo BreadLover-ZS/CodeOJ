@@ -139,21 +139,42 @@ class Settings(BaseSettings):
             f"/{self.mysql_database}?charset=utf8mb4"
         )
 
+    @staticmethod
+    def _is_local_url(url: str) -> bool:
+        lowered = (url or "").lower()
+        return "://localhost" in lowered or "://127.0.0.1" in lowered or "://[::1]" in lowered
+
     def startup_problems(self) -> list[str]:
         """返回启动自检问题列表；非空即拒绝启动（17.2、17.4）。"""
         problems: list[str] = []
         if not self.ai_inner_auth_secret.strip():
             problems.append("AI_INNER_AUTH_SECRET 未配置")
+        if not self.java_base_url.strip():
+            problems.append("JAVA_BASE_URL 未配置")
+        if not self.model_base_url.strip():
+            problems.append("MODEL_BASE_URL 未配置")
         if not self.model_name.strip():
             problems.append("模型名未配置")
+        if not self.model_api_key.strip() and not self._is_local_url(self.model_base_url):
+            problems.append("MODEL_API_KEY 未配置（非本地模型地址）")
         if not self.model_tokenizer.strip():
             problems.append("模型 Tokenizer 未配置（必须与模型匹配）")
         if self.model_context_window < 32768:
             problems.append("模型上下文窗口必须 ≥32k")
+        if self.max_input_tokens <= 0 or self.max_output_tokens <= 0:
+            problems.append("模型输入/输出上限必须为正数")
         if self.max_input_tokens > self.model_context_window - self.max_output_tokens:
             problems.append("单次输入上限与输出上限之和超过模型上下文窗口")
+        if not self.embedding_base_url.strip():
+            problems.append("EMBEDDING_BASE_URL 未配置")
         if not self.embedding_model.strip():
             problems.append("Embedding 模型未配置")
+        if self.embedding_dim <= 0:
+            problems.append("Embedding 维度必须为正数")
+        if not self.qdrant_url.strip():
+            problems.append("QDRANT_URL 未配置")
+        if not self.java_tool_timeout_seconds > 0:
+            problems.append("JAVA_TOOL_TIMEOUT_SECONDS 必须为正数")
         return problems
 
 

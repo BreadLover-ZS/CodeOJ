@@ -198,6 +198,12 @@ class TutoringRunner:
         run_seconds = min(settings.run_budget_seconds, max(1.0, wall_remaining - 25.0))
         deadline_at = time.monotonic() + run_seconds
 
+        try:
+            active_index_version = (
+                getattr(self.deps.retriever, "active_index_version", lambda: "")() or ""
+            )
+        except Exception:
+            active_index_version = ""
         with session_scope() as session:
             RunRepository(session).create_if_absent(
                 run_id=run_id,
@@ -206,7 +212,7 @@ class TutoringRunner:
                 session_id="",
                 prompt_version=settings.prompt_version,
                 model=settings.model_name,
-                index_version="",
+                index_version=active_index_version,
                 embedding_model=settings.embedding_model,
                 allowed_hint_level=int(claim["allowedHintLevel"]),
                 session_version=int(claim["sessionVersion"]),
@@ -227,6 +233,7 @@ class TutoringRunner:
             token_budget=int(claim["tokenBudget"]),
             deadline_at=deadline_at,
             trace_id=trace_id,
+            index_version=active_index_version,
         )
         try:
             final_state = await self.graph.ainvoke(state, config={"recursion_limit": 40})

@@ -83,6 +83,18 @@ class KnowledgeRetriever:
         except Exception as exc:  # 超时/向量库不可用 → 降级为无引用回答
             return SearchResult(degraded=True, reason=type(exc).__name__)
 
+    @staticmethod
+    def _version_from_collection(collection: str | None) -> str | None:
+        prefix = "knowledge_"
+        if collection and collection.startswith(prefix):
+            version = collection[len(prefix):].strip()
+            return version or None
+        return None
+
+    def active_index_version(self) -> str | None:
+        """当前活动别名指向的索引版本（knowledge_v{n} → v{n}），供 run 记录与检索过滤复用。"""
+        return self._version_from_collection(self.store.alias_collection(self.alias))
+
     async def _search(self, query: str, language: str, index_version: str | None) -> SearchResult:
         collection = self.store.alias_collection(self.alias)
         if not collection:
@@ -94,8 +106,10 @@ class KnowledgeRetriever:
             "language": ["java", "general"],
             "reviewStatus": "APPROVED",
         }
-        if index_version:
-            query_filter["indexVersion"] = index_version
+        # 12.3 查询期强制过滤 indexVersion=当前别名版本；未显式传入时从活动集合名推导。
+        effective_version = index_version or self._version_from_collection(collection)
+        if effective_version:
+            query_filter["indexVersion"] = effective_version
         raw = self.store.search(collection, vectors[0], self.top_k, query_filter)
         eligible = [p for p in raw if p.score >= self.threshold]
         eligible.sort(key=lambda p: p.score, reverse=True)

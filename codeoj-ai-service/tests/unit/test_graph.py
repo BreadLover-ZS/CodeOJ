@@ -160,6 +160,9 @@ class FakeRetriever:
         self.error = error
         self.queries: list[str] = []
 
+    def active_index_version(self) -> str:
+        return "v1"
+
     async def search(self, query, language="java", index_version=None):
         self.queries.append(query)
         if self.error:
@@ -243,6 +246,7 @@ async def test_happy_path_with_rag_complete_digest_ledger_and_records(settings, 
         assert run.status == "SUCCEEDED"
         assert run.graphNode == "persist_and_complete"
         assert run.promptVersion == settings.prompt_version
+        assert run.indexVersion == "v1"
         assert json.loads(run.retrievalRefs)[0]["chunkId"] == CHUNK_ID
         calls = list(session.execute(select(AgentModelCall).order_by(AgentModelCall.callNo)).scalars())
         assert [c.purpose for c in calls] == ["PLAN", "PLAN", "COMPOSE"]
@@ -319,7 +323,7 @@ async def test_invalid_json_repaired_once_then_succeeds(settings, harness):
     script = [
         json.dumps({"needKnowledge": False, "queries": []}),
         "这不是 JSON",
-        compose_envelope(result_payload()),
+        compose_envelope(result_payload(retrieval_degraded=True)),
     ]
     runner, model, java, _ = harness(script)
     outcome = await runner.handle_message(dispatch_message())
@@ -360,7 +364,7 @@ async def test_content_policy_violation_repaired_to_local_hint_or_fallback(setti
     script = [
         json.dumps({"needKnowledge": False, "queries": []}),
         fenced,
-        compose_envelope(result_payload(),
+        compose_envelope(result_payload(retrieval_degraded=True),
                          summary="修复为不含代码的提示。"),
     ]
     runner, model, java, _ = harness(script)
@@ -450,7 +454,7 @@ async def test_model_timeout_then_retry_success_records_both_reservations(settin
     script = [
         json.dumps({"needKnowledge": False, "queries": []}),
         ModelError("AI_MODEL_TIMEOUT", "read timeout", retryable=True, sent=True),
-        compose_envelope(result_payload()),
+        compose_envelope(result_payload(retrieval_degraded=True)),
     ]
     runner, model, java, _ = harness(script)
     outcome = await runner.handle_message(dispatch_message())
@@ -496,7 +500,7 @@ async def test_stale_run_on_complete_is_acked_and_run_abandoned(settings, harnes
     java.complete_error = StaleRunError("AI_STALE_RUN")
     script = [
         json.dumps({"needKnowledge": False, "queries": []}),
-        compose_envelope(result_payload()),
+        compose_envelope(result_payload(retrieval_degraded=True)),
     ]
     runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
@@ -592,6 +596,31 @@ async def test_retrieval_failure_degrades_and_completes_without_citations(settin
         tools = list(session.execute(select(AgentToolCall).order_by(AgentToolCall.callNo)).scalars())
         search_call = [t for t in tools if t.toolName == "search_knowledge"][0]
         assert search_call.status == "FAILED" and search_call.errorCode == "AI_DEPENDENCY_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_model_cannot_hide_degraded_retrieval_flag(settings, harness):
+    retriever = FakeRetriever(chunks=[])
+    script = [
+        json.dumps({"needKnowledge": True, "queries": ["多组输入"]}),
+        json.dumps({"needKnowledge": False, "queries": []}),
+        compose_envelope(result_payload(retrieval_degraded=False)),
+        compose_envelope(result_payload(retrieval_degraded=True)),
+    ]
+    runner, model, java, _ = harness(script, retriever=retriever)
+    outcome = await runner.handle_message(dispatch_message())
+    assert outcome.action == "ack"
+    state = outcome.state
+    assert state["retrievalDegraded"] is True
+    assert state["repairUsed"] is True
+    assert [c["purpose"] for c in model.calls] == ["PLAN", "PLAN", "COMPOSE", "REPAIR"]
+    assert "RETRIEVAL_DEGRADED_REQUIRED" in model.calls[-1]["messages"][1]["content"]
+    payload = java.complete_calls[0]
+    assert payload["result"]["retrievalDegraded"] is True
+    assert payload["result"]["citations"] == []
+    with session_scope() as session:
+        run = session.get(AgentRun, "run-1")
+        assert run.retrievalDegraded is True and run.repairUsed is True
 
 
 @pytest.mark.asyncio

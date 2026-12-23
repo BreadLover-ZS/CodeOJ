@@ -16,8 +16,8 @@
 - 服务骨架：FastAPI `app/main.py`（lifespan 启动自检，按开关启动消费者）、`/healthz`、`/readyz`、`/metrics`。
 - Agent：LangGraph 图（prepare / plan / search_knowledge / compose / validate / repair_output / bounded_fallback / persist_and_complete / record_failure）、Schema 与内容策略校验、11.4 分块上下文预算、Prompt（`promptVersion=tutoring-v1`）。
 - 可靠性与账本：Token 账本（MySQL `GET_LOCK` / sqlite 进程锁保证原子预留，结算取 `max(实际, 预留)`，未知用量保留 `RESERVED`，超额冻结后续预留）、工具调用与运行记录仓库、上下文快照仓库、RabbitMQ 消费者（手动 ack/nack、重投计数、DLX/DLQ）、Runner 对 StaleRun/超时/依赖异常的处置。
-- RAG：语义切片、Embedding（OpenAI 兼容或离线 Hash）、向量库（Qdrant / 内存）、检索（TopK 8、阈值 0.60、同文档 ≤2、≤4 片段，语言与 APPROVED 及 indexVersion 过滤，失败降级）、入库（内容哈希、新版本集合、别名切换、旧版本清理、撤销）与索引 CLI。
-- 知识源：`knowledge/` 5 篇经审核的原创 Java 常见问题文档与 `manifest.json`。
+- RAG：语义切片、Embedding（OpenAI 兼容或离线 Hash）、向量库（Qdrant / 内存）、检索（TopK 8、阈值 0.60、同文档 ≤2、≤4 片段，语言与 APPROVED 及活动别名对应的 indexVersion 强制过滤，失败降级）、入库（内容哈希、新版本集合、≥10 条固定查询抽样验证、原子别名切换、失败清理新集合、旧版本清理、撤销）与索引 CLI。
+- 知识源：`knowledge/` 5 篇经审核的原创 Java 常见问题文档、`manifest.json` 与 `verify_queries.json`（12 条抽样验证查询）。
 - 工程化：Alembic `0001_initial`（附录 A.2 全量 DDL）、`Dockerfile`、`pyproject.toml`、`.env.example`。
 
 ### 3. 前端（codeoj-frontend）
@@ -33,8 +33,8 @@
 2. 开启 Java 依赖开关：`RELIABLE_JUDGE_ENABLED=true`、`AI_TUTORING_ENABLED=true`，并配置 `AI_INNER_AUTH_SECRET`（与 Python 侧一致，无默认值）。按需调整 `AI_MAX_ATTEMPTS`、`AI_TASK_TOKEN_BUDGET`、`AI_USER_RATE_LIMIT_PER_HOUR` 等。
 3. 创建 `codeoj_ai` 库并执行 Alembic：`alembic upgrade head`。
 4. 配置 Python 环境变量（见 `codeoj-ai-service/.env.example` 与 README），确认 `JAVA_BASE_URL` 指向 question-service 的 `/api/question` 基地址。
-5. 执行知识入库：`python -m app.rag.index_cli build --index-version v1`。
-6. 启动 `codeoj-ai-service`：`uvicorn app.main:app --host 0.0.0.0 --port 8090`，确认 `/readyz` 返回就绪且 RabbitMQ 队列 `codeoj.ai.task.dispatch` 已声明。
+5. 执行知识入库：`python -m app.rag.index_cli build --index-version v1`（自动读取 `knowledge/verify_queries.json`，抽样验证全部命中预期文档后才切换别名；失败保留旧别名并清理新集合）。
+6. 启动 `codeoj-ai-service`：`uvicorn app.main:app --host 0.0.0.0 --port 8090`。启动自检会校验配置/凭据、数据库连通性与（MySQL）Alembic head；启用消费者时还会校验 Redis/Qdrant 与 RabbitMQ 连接，任一失败拒绝启动。确认 `/readyz` 返回就绪且 RabbitMQ 队列 `codeoj.ai.task.dispatch` 已声明。
 7. 部署前端，提交页出现“AI 辅导”入口；首次进入辅导页不会自动创建任务，点击“开始 AI 辅导”才创建。
 
 ## 三、验证结果（本地）
@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | Java AI 定向测试 | `mvn -o -q -pl codeoj-backend-question-service -am test -Dtest='AiContractVectorsTest,AiInnerAuthFilterTest,AiTutoringIntegrationTest' -Dsurefire.failIfNoSpecifiedTests=false` | 19 个测试全部通过（3 + 6 + 10） |
 | Java question-service 全量测试 | `mvn -o -q -pl codeoj-backend-question-service -am test` | 182 个测试，0 失败 0 错误，55 个跳过（既有 Redis 集成测试因本机无 Redis 跳过） |
-| Python 测试 | `pytest -q` | 53 passed（contract / ledger / schemas / context / rag / graph / worker / api） |
+| Python 测试 | `pytest -q` | 68 passed（contract / ledger / schemas / context / rag / graph / worker / api / observability / evaluation data） |
 | Python 静态检查 | `ruff check .` | 通过 |
 | 前端 lint | `npx vue-cli-service lint --fix` | 0 errors（仅既有 any 等 warning） |
 | 前端构建 | `npx vue-cli-service build` | 构建成功，产物在 `codeoj-frontend/dist` |
@@ -87,3 +87,26 @@
 - 真实 MySQL、RabbitMQ、Redis、Qdrant、Embedding、真实模型的端到端联调；若队列此前已按旧属性创建，上线前需删除旧 `codeoj.ai.task.dispatch` 队列后由新代码重新声明。
 - 60 个样本与 32 条检索问题的**人工审核**（`review.status` 仍为 `PENDING_HUMAN_REVIEW`）。
 - Baseline / Tool Agent / 完整方案对照实验、真实模型成功率 ≥85%、RAG Recall@5 ≥0.80、端到端 P95 ≤90 秒、AI 故障期间判题 P95 增幅 ≤5% 的实测。
+
+
+## 六、第四轮独立验收修复记录（代码审计）
+
+独立审计从生产适配器与冻结条款重新核对，发现并修复以下问题（均有回归测试）：
+
+| 问题 | 风险 | 修复内容 | 回归测试 |
+| --- | --- | --- | --- |
+| `QdrantVectorStore` 生产别名适配错误 | `get_collection_aliases(collection_name=alias)` 参数语义错误，真实 Qdrant 上别名查找返回空导致检索恒降级；`update_collection_aliases` 传 dict 在 qdrant-client 校验失败；先 delete 再 create 非原子，存在别名空窗 | `alias_collection` 改用全局 `get_aliases()` 扫描；`switch_alias` 在单次请求中提交 `DeleteAliasOperation + CreateAliasOperation` 原子切换；新增 `collection_exists/delete_collection` 适配 | `test_qdrant_adapter_uses_global_alias_scan_and_atomic_typed_switch` |
+| RAG 查询未按活动索引版本过滤 | `graph.initial_state.indexVersion=""`，生产检索不带 `indexVersion` 过滤，新旧版本混检；`agent_run.indexVersion` 恒为空 | Retriever 从活动别名集合 `knowledge_v{n}` 推导版本并在未显式传入时强制过滤；Runner 启动时记录活动版本到 `agent_run.indexVersion` 与图状态 | `test_retriever_threshold_filters_dedupe_and_budget` 隐式版本断言、`test_graph` 记录断言 |
+| 索引构建未抽样验证、失败不清理 | CLI 直接切别名，违反 12.2/12.5；失败可能在集合中留下脏向量，DB 先更新 | `KnowledgeIndexer.build` 强制 ≥10 条固定查询验证且要求命中预期文档；`knowledge/verify_queries.json` 提供 12 条；验证通过后才写 DB/切别名；失败回滚 DB 并清理非活动新集合 | `test_indexer_builds_new_collection_switches_alias_and_is_idempotent`、`test_indexer_requires_verification_and_keeps_old_alias_on_failure` |
+| `retrievalDegraded` 可被模型谎报为 false | 检索失败/跳过/无结果时模型仍输出 `retrievalDegraded=false` 且空引用可通过校验，违反 9.3/12.3 与计量 | `validate` 节点在本轮实际降级但模型标记 false 时强制判违规（`RETRIEVAL_DEGRADED_REQUIRED`），进入一次修复或模板降级 | `test_model_cannot_hide_degraded_retrieval_flag` |
+| 启动自检不完整 | 未校验模型密钥/服务地址/Embedding 配置、数据库连通性与 Alembic 版本、启用时的 Redis/Qdrant 依赖 | `Settings.startup_problems` 补齐配置/凭据检查（本地模型地址允许无密钥）；`verify_database` 校验数据库连通性与 MySQL Alembic `0001_initial`；启用消费者时 `verify_broker_dependencies` 校验 Redis/Qdrant，RabbitMQ 连接失败由消费者启动阻断 | `test_startup_self_check_rejects_missing_secret_and_bad_window`、`test_startup_self_check_allows_local_model_without_key`、`test_startup_database_check_rejects_unreachable_database` |
+| 17.3 管理删除流程缺失 | 无法按 userId/sessionId 级联清理业务数据与 Python 运行记录 | 新增 Java `AiAdminService`/`AiAdminController`：`POST /inner/admin/ai-tutoring/sessions/{sessionId}/delete`、`POST /inner/admin/ai-tutoring/users/{userId}/delete`（走既有 `/inner/**` 共享密钥，不在 AI 白名单内），级联删除 message/outbox/audit/task/session 并返回 `taskIds`；Python `cleanup.py` 新增 `purge_task` 与 `python -m app.observability.cleanup --task-id <id>` 清理 run/账本/工具/快照 | `adminDeleteCascadesSessionAndReturnsTaskIds`、`adminDeleteByUserRemovesAllSessionsAndReturnsTaskIds`、`test_purge_task_deletes_runs_ledger_tools_and_snapshots_only_for_target` |
+
+### 第四轮本地验证结果
+
+| 验证项 | 结果 |
+| --- | --- |
+| Java AI 专项测试 | 22 个全部通过（3 + 6 + 1 + 12） |
+| Python 测试 | 68 passed |
+| Python ruff | 通过 |
+| 前端构建 | 通过（本轮未修改前端业务代码） |

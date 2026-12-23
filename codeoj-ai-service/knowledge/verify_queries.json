@@ -1,0 +1,17 @@
+{
+  "description": "12.2/12.5 索引构建抽样验证查询：至少 10 条，入库后逐条检索 Top5 必须命中预期文档才允许切换别名。",
+  "queries": [
+    {"query": "多组输入如何循环读取直到 EOF", "expectedDocumentId": "java-multi-case-input"},
+    {"query": "Scanner 读取多组测试数据 只通过部分样例", "expectedDocumentId": "java-multi-case-input"},
+    {"query": "第一行给出测试组数 T 循环读取每组数据", "expectedDocumentId": "java-multi-case-input"},
+    {"query": "每组数据独立变量 循环内重置状态", "expectedDocumentId": "java-state-reset"},
+    {"query": "累加变量定义在循环之外 多组结果互相污染", "expectedDocumentId": "java-state-reset"},
+    {"query": "时间复杂度 O(n^2) 超时 如何优化", "expectedDocumentId": "java-tle-complexity"},
+    {"query": "TLE 双重循环 复杂度量级判断", "expectedDocumentId": "java-tle-complexity"},
+    {"query": "循环中重复计算子问题 哈希表 前缀和", "expectedDocumentId": "java-tle-complexity"},
+    {"query": "数组越界 循环条件写成 i <= n", "expectedDocumentId": "java-runtime-errors"},
+    {"query": "空指针 除零 栈溢出 常见运行时错误", "expectedDocumentId": "java-runtime-errors"},
+    {"query": "调试输出没有删除 输出超限 OUTPUT_LIMIT", "expectedDocumentId": "java-output-limit"},
+    {"query": "循环内打印中间过程 输出规模过大", "expectedDocumentId": "java-output-limit"}
+  ]
+}
