@@ -260,6 +260,109 @@ async def test_retriever_degrades_on_missing_alias_or_store_failure(counter):
 
 
 @pytest.mark.asyncio
+async def test_active_version_rebuild_failure_never_mutates_active_collection(engine, counter):
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    store = InMemoryVectorStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    documents = [make_doc("doc-multi", "多组输入", "## 读取\n版本1 多组输入循环读取。", version=1)]
+    verify_v1 = await make_verify_queries(embedder, [("多组输入", "doc-multi")])
+    with session_scope() as session:
+        first = await indexer.build(documents, "v1", session=session, verify_queries=verify_v1)
+    assert first["ok"] is True
+    before = {pid: dict(point.payload) for pid, point in store.collections["knowledge_v1"].items()}
+
+    # 场景 A：同 indexVersion 下文档变更为 v2 → 必须拒绝且活动集合逐点不变
+    changed = [make_doc("doc-multi", "多组输入", "## 读取\n版本2 多组输入循环读取。", version=2)]
+    with session_scope() as session:
+        mismatch = await indexer.build(changed, "v1", session=session, verify_queries=verify_v1)
+    assert mismatch["ok"] is False
+    assert any("INDEX_VERSION_ACTIVE_MISMATCH" in error for error in mismatch["errors"])
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    assert {pid: dict(p.payload) for pid, p in store.collections["knowledge_v1"].items()} == before
+    with session_scope() as session:
+        stored = session.get(KnowledgeDocument, "doc-multi")
+        assert stored.documentVersion == 1 and stored.indexedVersion == "v1"
+
+    # 场景 B：同内容但抽样验证失败 → 同样不得写入或切换
+    wrong = await make_verify_queries(embedder, [("多组输入", "doc-not-exist")])
+    with session_scope() as session:
+        verify_failed = await indexer.build(documents, "v1", session=session, verify_queries=wrong)
+    assert verify_failed["ok"] is False
+    assert any("INDEX_VERSION_VERIFY_FAILED" in error for error in verify_failed["errors"])
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    assert {pid: dict(p.payload) for pid, p in store.collections["knowledge_v1"].items()} == before
+
+    # 完全一致的重复构建才是幂等复用（不产生新写入）
+    with session_scope() as session:
+        reused = await indexer.build(documents, "v1", session=session, verify_queries=verify_v1)
+    assert reused["ok"] is True and reused["reused"] is True
+    assert {pid: dict(p.payload) for pid, p in store.collections["knowledge_v1"].items()} == before
+
+
+@pytest.mark.asyncio
+async def test_revoked_document_never_revived_by_rebuild_until_explicit_reapproval(engine, counter):
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    store = InMemoryVectorStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs = [
+        make_doc("doc-multi", "多组输入", "## 读取\n多组输入循环读取。"),
+        make_doc("doc-tle", "复杂度", "## 优化\n复杂度分析降低时间复杂度。"),
+    ]
+    verify_both = await make_verify_queries(
+        embedder, [("多组输入", "doc-multi"), ("复杂度", "doc-tle")]
+    )
+    with session_scope() as session:
+        built = await indexer.build(docs, "v1", session=session, verify_queries=verify_both)
+    assert built["ok"] is True
+
+    with session_scope() as session:
+        indexer.revoke_document("doc-multi", session=session)
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "REVOKED"
+    assert all(
+        p.payload["documentId"] != "doc-multi" for p in store.collections["knowledge_v1"].values()
+    )
+
+    # 原 manifest 仍为 APPROVED，用新版本重建也不得让已撤销内容重新入库
+    verify_tle = await make_verify_queries(embedder, [("复杂度", "doc-tle")])
+    with session_scope() as session:
+        rebuilt = await indexer.build(docs, "v2", session=session, verify_queries=verify_tle)
+    assert rebuilt["ok"] is True
+    assert rebuilt["skippedRevoked"] == ["doc-multi"]
+    assert rebuilt["documents"] == ["doc-tle"]
+    assert store.alias_collection("knowledge_active") == "knowledge_v2"
+    assert all(
+        p.payload["documentId"] == "doc-tle" for p in store.collections["knowledge_v2"].values()
+    )
+    with session_scope() as session:
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "REVOKED"
+        assert session.get(KnowledgeDocument, "doc-tle").reviewStatus == "APPROVED"
+
+    # 只有显式重新审核后才能恢复
+    with session_scope() as session:
+        assert indexer.reapprove_document("doc-multi", "reviewer-b", session) is True
+    with session_scope() as session:
+        reapproved = await indexer.build(docs, "v3", session=session, verify_queries=verify_both)
+    assert reapproved["ok"] is True
+    assert set(reapproved["documents"]) == {"doc-multi", "doc-tle"}
+    assert set(reapproved["skippedRevoked"]) == set()
+    with session_scope() as session:
+        record = session.get(KnowledgeDocument, "doc-multi")
+        assert record.reviewStatus == "APPROVED"
+
+
+@pytest.mark.asyncio
 async def test_revoke_document_removes_vectors_and_marks_db(engine, counter):
     from app.models.db import KnowledgeDocument
     from app.repositories.db import session_scope

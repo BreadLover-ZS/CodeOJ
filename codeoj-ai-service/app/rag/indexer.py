@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.timeutil import utcnow
@@ -60,6 +61,74 @@ def load_manifest(knowledge_dir: Path) -> list[SourceDocument]:
     return documents
 
 
+async def load_verify_queries(
+    knowledge_dir: Path,
+    embedder: EmbeddingClient,
+    document_ids: set[str],
+    min_queries: int = 10,
+) -> list[tuple[str, list[float], str]]:
+    """读取 knowledge/verify_queries.json 并编码为 (query, vector, expectedDocumentId)。"""
+    path = knowledge_dir / "verify_queries.json"
+    if not path.exists():
+        raise ValueError(f"缺少抽样验证查询文件：{path}（12.2/12.5 要求 ≥10 条固定查询）")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    queries = payload.get("queries") if isinstance(payload, dict) else None
+    if not isinstance(queries, list) or len(queries) < min_queries:
+        raise ValueError(f"抽样验证查询必须 ≥{min_queries} 条（12.2/12.5 门禁）")
+    texts: list[str] = []
+    expected: list[str] = []
+    for item in queries:
+        if not isinstance(item, dict):
+            raise ValueError("抽样验证查询格式错误")
+        text = str(item.get("query") or "").strip()
+        document_id = str(item.get("expectedDocumentId") or "").strip()
+        if not text or document_id not in document_ids:
+            raise ValueError(f"抽样验证查询无效：{item}")
+        texts.append(text)
+        expected.append(document_id)
+    vectors = await embedder.embed(texts)
+    if len(vectors) != len(texts):
+        raise ValueError("抽样验证查询 Embedding 数量不匹配")
+    return [(text, vector, document_id) for text, vector, document_id in zip(texts, vectors, expected)]
+
+
+def _planned_points(doc: SourceDocument, chunks: list[Chunk], index_version: str) -> list[VectorPoint]:
+    return [
+        VectorPoint(
+            id=chunk.chunk_id,
+            vector=[],
+            payload={
+                "documentId": doc.document_id,
+                "documentVersion": doc.document_version,
+                "chunkNo": chunk.chunk_no,
+                "language": doc.language,
+                "tags": doc.tags,
+                "title": doc.title,
+                "content": chunk.content,
+                "reviewStatus": doc.review_status,
+                "indexVersion": index_version,
+            },
+        )
+        for chunk in chunks
+    ]
+
+
+def _point_signature(point: VectorPoint) -> tuple[Any, ...]:
+    payload = point.payload or {}
+    return (
+        str(point.id),
+        str(payload.get("documentId", "")),
+        int(payload.get("documentVersion", 0) or 0),
+        int(payload.get("chunkNo", 0) or 0),
+        str(payload.get("language", "")),
+        tuple(str(tag) for tag in (payload.get("tags") or [])),
+        str(payload.get("title", "")),
+        str(payload.get("content", "")),
+        str(payload.get("reviewStatus", "")),
+        str(payload.get("indexVersion", "")),
+    )
+
+
 class KnowledgeIndexer:
     def __init__(
         self,
@@ -80,6 +149,21 @@ class KnowledgeIndexer:
         self.chunk_max_tokens = chunk_max_tokens
         self.chunk_overlap_tokens = chunk_overlap_tokens
 
+    def _verify(self, collection: str, index_version: str,
+                verify_queries: list[tuple[str, list[float], str]]) -> list[str]:
+        errors: list[str] = []
+        for text, vector, expected_document_id in verify_queries:
+            hits = self.store.search(
+                collection, vector, 5,
+                {"reviewStatus": "APPROVED", "indexVersion": index_version},
+            )
+            if not any(
+                str((hit.payload or {}).get("documentId", "")) == expected_document_id
+                for hit in hits
+            ):
+                errors.append(f"抽样检索未命中预期文档: {text} -> {expected_document_id}")
+        return errors
+
     async def build(
         self,
         documents: list[SourceDocument],
@@ -89,17 +173,69 @@ class KnowledgeIndexer:
         verify_queries: list[tuple[str, list[float], str]] | None = None,
         min_verify_queries: int = 10,
     ) -> dict[str, Any]:
-        """构建新物理集合 knowledge_v{n}；抽样验证通过后才切换别名，失败保留旧别名并清理新集合。"""
+        """构建新物理集合 knowledge_v{n}；抽样验证通过后才切换别名，失败保留旧别名并清理新集合。
+
+        约束（12.5 故障隔离）：
+        - 已生效的活动版本视作不可变：同版本重复构建只允许与现有集合完全一致的幂等复用，
+          任何文档变更都要求提升 indexVersion；验证失败不会改动活动集合。
+        - DB 中 reviewStatus=REVOKED 的文档优先级高于 manifest 的 APPROVED，重建时自动跳过；
+          重新启用必须显式调用 reapprove_document。
+        """
         collection = f"knowledge_{index_version}"
         verify_queries = verify_queries or []
+        base = {"collection": collection, "skippedRevoked": []}
         if len(verify_queries) < min_verify_queries:
-            return {
-                "ok": False, "collection": collection, "documents": [],
-                "errors": [f"抽样验证查询不足 {min_verify_queries} 条（12.2/12.5 门禁）"],
-            }
+            return {**base, "ok": False, "documents": [],
+                    "errors": [f"抽样验证查询不足 {min_verify_queries} 条（12.2/12.5 门禁）"]}
+        revoked_ids: set[str] = set()
+        if session is not None:
+            revoked_ids = set(
+                session.execute(
+                    select(KnowledgeDocument.documentId).where(KnowledgeDocument.reviewStatus == "REVOKED")
+                ).scalars()
+            )
+        plans: list[tuple[SourceDocument, list[Chunk]]] = []
+        skipped_revoked: list[str] = []
+        for doc in documents:
+            if doc.review_status != "APPROVED":
+                continue
+            if doc.document_id in revoked_ids:
+                skipped_revoked.append(doc.document_id)
+                continue
+            chunks = chunk_document(
+                doc.document_id,
+                doc.document_version,
+                doc.content,
+                self.counter,
+                max_tokens=self.chunk_max_tokens,
+                overlap_tokens=self.chunk_overlap_tokens,
+            )
+            plans.append((doc, chunks))
+        base["skippedRevoked"] = sorted(skipped_revoked)
+        if not plans:
+            return {**base, "ok": False, "documents": [], "errors": ["没有 APPROVED 文档可入库"]}
+
         active = self.store.alias_collection(self.alias)
         target_active = active == collection
-        if self.store.collection_exists(collection) and not target_active:
+        if target_active:
+            # 活动版本不可变：只允许与当前活动集合逐点一致的幂等复用，禁止任何原地写入。
+            existing = {_point_signature(point) for point in self.store.list_points(collection)}
+            planned = {
+                _point_signature(point)
+                for doc, chunks in plans
+                for point in _planned_points(doc, chunks, index_version)
+            }
+            if existing != planned:
+                return {**base, "ok": False, "documents": [],
+                        "errors": ["INDEX_VERSION_ACTIVE_MISMATCH: 索引版本已生效且内容不一致，请提升 indexVersion 后重建"]}
+            errors = self._verify(collection, index_version, verify_queries)
+            if errors:
+                return {**base, "ok": False, "documents": [doc.document_id for doc, _ in plans],
+                        "errors": ["INDEX_VERSION_VERIFY_FAILED"] + errors}
+            return {**base, "ok": True, "reused": True, "documents": [doc.document_id for doc, _ in plans],
+                    "errors": [], "verified": len(verify_queries)}
+
+        if self.store.collection_exists(collection):
             # 上次失败残留的非活动集合：清理后重建，保证同一版本重复构建不产生脏向量。
             self.store.delete_collection(collection)
         self.store.ensure_collection(collection, self.dimension)
@@ -107,62 +243,27 @@ class KnowledgeIndexer:
         pending_rows: list[tuple[SourceDocument, list[Chunk]]] = []
         errors: list[str] = []
         try:
-            for doc in documents:
-                if doc.review_status != "APPROVED":
-                    continue
-                chunks: list[Chunk] = chunk_document(
-                    doc.document_id,
-                    doc.document_version,
-                    doc.content,
-                    self.counter,
-                    max_tokens=self.chunk_max_tokens,
-                    overlap_tokens=self.chunk_overlap_tokens,
-                )
+            for doc, chunks in plans:
                 vectors = await self.embedder.embed([c.content for c in chunks])
-                points = [
-                    VectorPoint(
-                        id=chunk.chunk_id,
-                        vector=vector,
-                        payload={
-                            "documentId": doc.document_id,
-                            "documentVersion": doc.document_version,
-                            "chunkNo": chunk.chunk_no,
-                            "language": doc.language,
-                            "tags": doc.tags,
-                            "title": doc.title,
-                            "content": chunk.content,
-                            "reviewStatus": doc.review_status,
-                            "indexVersion": index_version,
-                        },
-                    )
-                    for chunk, vector in zip(chunks, vectors)
-                ]
+                if len(vectors) != len(chunks):
+                    raise RuntimeError(f"文档 {doc.document_id} Embedding 数量与分块数量不一致")
+                points = _planned_points(doc, chunks, index_version)
+                for point, vector in zip(points, vectors):
+                    point.vector = vector
                 self.store.upsert(collection, points)
                 # 同文档只保留最新 APPROVED 版本
                 self.store.delete_old_versions(collection, doc.document_id, doc.document_version)
                 indexed_docs.append(doc.document_id)
                 pending_rows.append((doc, chunks))
-            if not indexed_docs:
-                errors.append("没有 APPROVED 文档可入库")
-            # 12.2/12.5：至少 10 条固定查询命中预期文档后才允许切换别名
-            for text, vector, expected_document_id in verify_queries:
-                hits = self.store.search(
-                    collection, vector, 5,
-                    {"reviewStatus": "APPROVED", "indexVersion": index_version},
-                )
-                if not any(
-                    str((hit.payload or {}).get("documentId", "")) == expected_document_id
-                    for hit in hits
-                ):
-                    errors.append(f"抽样检索未命中预期文档: {text} -> {expected_document_id}")
+            errors = self._verify(collection, index_version, verify_queries)
         except Exception:
-            if not target_active and self.store.collection_exists(collection):
+            if self.store.collection_exists(collection):
                 self.store.delete_collection(collection)
             raise
         if errors:
-            if not target_active and self.store.collection_exists(collection):
+            if self.store.collection_exists(collection):
                 self.store.delete_collection(collection)
-            return {"ok": False, "collection": collection, "errors": errors, "documents": indexed_docs}
+            return {**base, "ok": False, "documents": indexed_docs, "errors": errors}
         try:
             if session is not None:
                 for doc, chunks in pending_rows:
@@ -172,10 +273,11 @@ class KnowledgeIndexer:
         except Exception as exc:
             if session is not None:
                 session.rollback()
-            if not target_active and self.store.collection_exists(collection):
+            if self.store.collection_exists(collection):
                 self.store.delete_collection(collection)
-            return {"ok": False, "collection": collection, "errors": [f"别名切换失败: {exc}"], "documents": indexed_docs}
-        return {"ok": True, "collection": collection, "errors": [], "documents": indexed_docs, "verified": len(verify_queries)}
+            return {**base, "ok": False, "documents": indexed_docs,
+                    "errors": [f"别名切换失败: {exc}"]}
+        return {**base, "ok": True, "documents": indexed_docs, "errors": [], "verified": len(verify_queries)}
 
     def _record_db(self, session: Session, doc: SourceDocument, chunks: list[Chunk], index_version: str) -> None:
         now: datetime = utcnow()
@@ -235,3 +337,18 @@ class KnowledgeIndexer:
                 record.reviewStatus = "REVOKED"
                 record.updatedAt = utcnow()
                 session.flush()
+
+    def reapprove_document(self, document_id: str, reviewer: str, session: Session) -> bool:
+        """显式重新审核：清除持久化的 REVOKED 状态；未调用前 manifest 的 APPROVED 不会重新入库。"""
+        if not reviewer or not reviewer.strip():
+            raise ValueError("reviewer 不能为空")
+        record = session.get(KnowledgeDocument, document_id)
+        if record is None:
+            return False
+        now = utcnow()
+        record.reviewStatus = "APPROVED"
+        record.reviewer = reviewer.strip()
+        record.effectiveAt = now
+        record.updatedAt = now
+        session.flush()
+        return True

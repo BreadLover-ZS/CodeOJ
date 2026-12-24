@@ -1,19 +1,22 @@
 {
   "mode": "offline-smoke",
-  "generatedAt": "2026-12-23T10:54:25.389455",
+  "generatedAt": "2026-12-24T03:41:25.644236",
   "embeddingModel": "char-ngram-smoke",
   "indexVersion": "eval-offline",
+  "threshold": 0.45,
+  "metricScope": "top5-chunks-dedup-by-document; independent of business max_chunks=4",
   "queryCount": 32,
   "positiveQueryCount": 28,
   "negativeQueryCount": 4,
   "recallAt5": 0.1071,
   "hitAt5": 0.1071,
   "noResultFalseCitationCount": 0,
-  "degradedQueryCount": 29,
+  "degradedQueryCount": 0,
   "gate": {
     "recallAt5Threshold": 0.8,
     "recallAt5Passed": null,
-    "noResultFalseCitationPassed": true,
+    "noResultFalseCitationPassed": null,
+    "degradedQueryCountPassed": null,
     "note": "offline-smoke 仅验证脚本与数据，不可用于发布门禁结论"
   },
   "rows": [
@@ -24,8 +27,9 @@
         "java-multi-case-input"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-02",
@@ -34,8 +38,9 @@
         "java-multi-case-input"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-03",
@@ -44,8 +49,9 @@
         "java-multi-case-input"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-04",
@@ -55,8 +61,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-05",
@@ -65,8 +72,9 @@
         "java-multi-case-input"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-06",
@@ -75,8 +83,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-07",
@@ -86,6 +95,13 @@
       ],
       "retrieved": [
         "java-state-reset"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "150eb451-6c92-5c7d-83c2-3de89c330220",
+          "score": 0.4777
+        }
       ],
       "degraded": false,
       "reason": null
@@ -97,8 +113,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-09",
@@ -108,8 +125,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-10",
@@ -118,8 +136,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-11",
@@ -128,8 +147,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-12",
@@ -138,8 +158,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-13",
@@ -148,8 +169,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-14",
@@ -158,8 +180,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-15",
@@ -168,8 +191,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-16",
@@ -178,8 +202,9 @@
         "java-tle-complexity"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-17",
@@ -188,8 +213,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-18",
@@ -198,8 +224,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-19",
@@ -208,8 +235,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-20",
@@ -218,8 +246,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-21",
@@ -228,8 +257,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-22",
@@ -238,8 +268,9 @@
         "java-runtime-errors"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-23",
@@ -249,6 +280,13 @@
       ],
       "retrieved": [
         "java-output-limit"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "75d9fd92-c915-587c-8329-e12be29b52be",
+          "score": 0.7175
+        }
       ],
       "degraded": false,
       "reason": null
@@ -260,8 +298,9 @@
         "java-output-limit"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-25",
@@ -270,8 +309,9 @@
         "java-output-limit"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-26",
@@ -280,8 +320,9 @@
         "java-output-limit"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-27",
@@ -292,6 +333,13 @@
       "retrieved": [
         "java-output-limit"
       ],
+      "top5Chunks": [
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "c87bc155-9100-5882-b798-41decd4e65e8",
+          "score": 0.466
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -300,32 +348,36 @@
       "query": "Scanner 未导入编译错误",
       "expected": [],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-29",
       "query": "二分查找边界怎么判断",
       "expected": [],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-30",
       "query": "并查集路径压缩模板",
       "expected": [],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-31",
       "query": "动态规划背包问题状态转移",
       "expected": [],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     },
     {
       "queryId": "R-32",
@@ -336,8 +388,9 @@
         "java-state-reset"
       ],
       "retrieved": [],
-      "degraded": true,
-      "reason": "NO_RELEVANT_KNOWLEDGE"
+      "top5Chunks": [],
+      "degraded": false,
+      "reason": null
     }
   ]
 }

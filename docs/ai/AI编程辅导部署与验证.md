@@ -16,7 +16,7 @@
 - 服务骨架：FastAPI `app/main.py`（lifespan 启动自检，按开关启动消费者）、`/healthz`、`/readyz`、`/metrics`。
 - Agent：LangGraph 图（prepare / plan / search_knowledge / compose / validate / repair_output / bounded_fallback / persist_and_complete / record_failure）、Schema 与内容策略校验、11.4 分块上下文预算、Prompt（`promptVersion=tutoring-v1`）。
 - 可靠性与账本：Token 账本（MySQL `GET_LOCK` / sqlite 进程锁保证原子预留，结算取 `max(实际, 预留)`，未知用量保留 `RESERVED`，超额冻结后续预留）、工具调用与运行记录仓库、上下文快照仓库、RabbitMQ 消费者（手动 ack/nack、重投计数、DLX/DLQ）、Runner 对 StaleRun/超时/依赖异常的处置。
-- RAG：语义切片、Embedding（OpenAI 兼容或离线 Hash）、向量库（Qdrant / 内存）、检索（TopK 8、阈值 0.60、同文档 ≤2、≤4 片段，语言与 APPROVED 及活动别名对应的 indexVersion 强制过滤，失败降级）、入库（内容哈希、新版本集合、≥10 条固定查询抽样验证、原子别名切换、失败清理新集合、旧版本清理、撤销）与索引 CLI。
+- RAG：语义切片、Embedding（OpenAI 兼容或离线 Hash）、向量库（Qdrant / 内存）、检索（TopK 8、阈值 0.60、同文档 ≤2、≤4 片段，语言与 APPROVED 及活动别名对应的 indexVersion 强制过滤，失败降级）、入库（内容哈希、新版本集合、≥10 条固定查询抽样验证、活动版本不可变幂等复用、DB REVOKED 状态优先于 manifest、显式 reapprove、原子别名切换、失败清理新集合、旧版本清理）与索引 CLI。
 - 知识源：`knowledge/` 5 篇经审核的原创 Java 常见问题文档、`manifest.json` 与 `verify_queries.json`（12 条抽样验证查询）。
 - 工程化：Alembic `0001_initial`（附录 A.2 全量 DDL）、`Dockerfile`、`pyproject.toml`、`.env.example`。
 
@@ -33,7 +33,7 @@
 2. 开启 Java 依赖开关：`RELIABLE_JUDGE_ENABLED=true`、`AI_TUTORING_ENABLED=true`，并配置 `AI_INNER_AUTH_SECRET`（与 Python 侧一致，无默认值）。按需调整 `AI_MAX_ATTEMPTS`、`AI_TASK_TOKEN_BUDGET`、`AI_USER_RATE_LIMIT_PER_HOUR` 等。
 3. 创建 `codeoj_ai` 库并执行 Alembic：`alembic upgrade head`。
 4. 配置 Python 环境变量（见 `codeoj-ai-service/.env.example` 与 README），确认 `JAVA_BASE_URL` 指向 question-service 的 `/api/question` 基地址。
-5. 执行知识入库：`python -m app.rag.index_cli build --index-version v1`（自动读取 `knowledge/verify_queries.json`，抽样验证全部命中预期文档后才切换别名；失败保留旧别名并清理新集合）。
+5. 执行知识入库：`python -m app.rag.index_cli build --index-version v1`（自动读取 `knowledge/verify_queries.json`，抽样验证全部命中预期文档后才切换别名；失败保留旧别名并清理新集合。已生效的活动版本不可原地重建，内容变更必须提升 indexVersion；已撤销文档需显式 `reapprove --document-id <id> --reviewer <name>` 并提升版本后才重新入库）。
 6. 启动 `codeoj-ai-service`：`uvicorn app.main:app --host 0.0.0.0 --port 8090`。启动自检会校验配置/凭据、数据库连通性与（MySQL）Alembic head；启用消费者时还会校验 Redis/Qdrant 与 RabbitMQ 连接，任一失败拒绝启动。确认 `/readyz` 返回就绪且 RabbitMQ 队列 `codeoj.ai.task.dispatch` 已声明。
 7. 部署前端，提交页出现“AI 辅导”入口；首次进入辅导页不会自动创建任务，点击“开始 AI 辅导”才创建。
 
@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | Java AI 定向测试 | `mvn -o -q -pl codeoj-backend-question-service -am test -Dtest='AiContractVectorsTest,AiInnerAuthFilterTest,AiTutoringIntegrationTest' -Dsurefire.failIfNoSpecifiedTests=false` | 19 个测试全部通过（3 + 6 + 10） |
 | Java question-service 全量测试 | `mvn -o -q -pl codeoj-backend-question-service -am test` | 182 个测试，0 失败 0 错误，55 个跳过（既有 Redis 集成测试因本机无 Redis 跳过） |
-| Python 测试 | `pytest -q` | 68 passed（contract / ledger / schemas / context / rag / graph / worker / api / observability / evaluation data） |
+| Python 测试 | `pytest -q` | 71 passed（contract / ledger / schemas / context / rag / graph / worker / api / observability / evaluation data） |
 | Python 静态检查 | `ruff check .` | 通过 |
 | 前端 lint | `npx vue-cli-service lint --fix` | 0 errors（仅既有 any 等 warning） |
 | 前端构建 | `npx vue-cli-service build` | 构建成功，产物在 `codeoj-frontend/dist` |
@@ -107,6 +107,24 @@
 | 验证项 | 结果 |
 | --- | --- |
 | Java AI 专项测试 | 22 个全部通过（3 + 6 + 1 + 12） |
-| Python 测试 | 68 passed |
+| Python 测试 | 71 passed |
 | Python ruff | 通过 |
 | 前端构建 | 通过（本轮未修改前端业务代码） |
+
+
+## 七、第五轮独立验收修复记录（索引故障隔离与评测）
+
+| 问题 | 原风险 | 修复内容 | 回归测试 |
+| --- | --- | --- | --- |
+| P1 同版本重建失败污染活动索引 | 活动集合 `knowledge_v{n}` 被原地 upsert 后验证失败，未经验证的内容已进入线上 | 已生效活动版本视作不可变：先对比现有集合与计划内容签名，完全一致才允许只读幂等复用（`reused=true`）；内容不一致直接返回 `INDEX_VERSION_ACTIVE_MISMATCH`，抽样验证失败返回 `INDEX_VERSION_VERIFY_FAILED`，两种情况均不写向量、不改 DB、不切别名 | `test_active_version_rebuild_failure_never_mutates_active_collection`、`test_indexer_builds_new_collection_switches_alias_and_is_idempotent` |
+| P1 已撤销文档被 manifest 重建重新启用 | DB 中 `REVOKED` 记录被 manifest 的 `APPROVED` 覆盖，未经重新审核回流 | 构建前查询 DB `knowledge_document.reviewStatus=REVOKED`，优先于 manifest 跳过并返回 `skippedRevoked`；重新启用必须显式 `reapprove_document`/CLI `reapprove`；index CLI 构建强制连接 DB，移除 `--skip-db` 旁路 | `test_revoked_document_never_revived_by_rebuild_until_explicit_reapproval`、`test_revoke_document_removes_vectors_and_marks_db` |
+| P1 检索评测脚本失效 / Recall@5 口径失真 | 离线评测未传验证查询导致构建失败、全部降级；使用业务检索器 ≤4 片段/每文档≤2/Token 裁剪计算 Recall@5 | 评测脚本复用 `load_verify_queries` 并检查构建结果；直接对活动集合做 Top5 片段检索（带 language/APPROVED/主动 indexVersion 过滤与阈值），按 documentId 去重计算文档级 Recall@5/Hit@5；缺失活动别名显式报错；新增 `--threshold` 支持 0.50~0.75 标定扫描；离线报告门禁字段为 null | `test_offline_retrieval_eval_builds_verified_index_and_uses_top5_scope`，离线冒烟报告已重新生成（degraded=0，gate=null） |
+
+### 第五轮本地验证结果
+
+| 验证项 | 结果 |
+| --- | --- |
+| Python 测试 | 71 passed |
+| Python Ruff | 通过 |
+| 离线检索冒烟 | 32 条查询全部执行，0 条降级；`metricScope=top5-chunks-dedup-by-document`，门禁字段为 null（仅冒烟） |
+| Java / 前端 | 本轮未修改，沿用上一轮通过结果 |

@@ -26,6 +26,7 @@ class VectorStore(Protocol):
     def collection_exists(self, collection: str) -> bool: ...
     def delete_collection(self, collection: str) -> None: ...
     def upsert(self, collection: str, points: list[VectorPoint]) -> None: ...
+    def list_points(self, collection: str) -> list[VectorPoint]: ...
     def delete_document(self, collection: str, document_id: str) -> None: ...
     def delete_old_versions(self, collection: str, document_id: str, keep_version: int) -> None: ...
     def search(self, collection: str, vector: list[float], limit: int,
@@ -77,6 +78,9 @@ class InMemoryVectorStore:
         bucket = self.collections.setdefault(collection, {})
         for point in points:
             bucket[point.id] = point
+
+    def list_points(self, collection: str) -> list[VectorPoint]:
+        return list(self.collections.get(collection, {}).values())
 
     def delete_document(self, collection: str, document_id: str) -> None:
         bucket = self.collections.get(collection, {})
@@ -140,6 +144,30 @@ class QdrantVectorStore:
                 models.PointStruct(id=p.id, vector=p.vector, payload=p.payload) for p in points
             ],
         )
+
+    def list_points(self, collection: str) -> list[VectorPoint]:
+        points: list[VectorPoint] = []
+        offset: Any = None
+        while True:
+            records, next_offset = self.client.scroll(
+                collection_name=collection,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                points.append(
+                    VectorPoint(
+                        id=str(record.id),
+                        vector=[],
+                        payload=dict(record.payload or {}),
+                    )
+                )
+            if next_offset is None:
+                break
+            offset = next_offset
+        return points
 
     def delete_document(self, collection: str, document_id: str) -> None:
         from qdrant_client import models

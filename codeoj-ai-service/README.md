@@ -45,6 +45,8 @@ python -m app.rag.index_cli build --index-version v1
 python -m app.rag.index_cli revoke --document-id <documentId>
 # 管理删除：清理某 task 的 Python run/账本/快照（Java 侧先调用 /inner/admin/ai-tutoring 接口）
 python -m app.observability.cleanup --task-id <taskId>
+# 撤销后的文档只有显式重新审核并提升版本后才能重新入库：
+python -m app.rag.index_cli reapprove --document-id <documentId> --reviewer <name>
 ```
 
 3. 启动服务（`AI_TUTORING_ENABLED=true` 时同时启动 RabbitMQ 消费者）：
@@ -79,7 +81,7 @@ pytest -q
 ruff check .
 ```
 
-当前：68 个测试通过（contract / ledger / schemas / context / rag / graph / worker / api / observability / evaluation data），ruff 无告警（含 evaluation）。
+当前：71 个测试通过（contract / ledger / schemas / context / rag / graph / worker / api / observability / evaluation data），ruff 无告警（含 evaluation）。
 
 ## Docker
 
@@ -98,6 +100,8 @@ docker run --env-file .env -p 8090:8090 codeoj-ai-service
 - 模型超时、连接失败、JSON 非法、Schema/内容策略/引用非法、检索降级、上下文溢出、Java 工具超时或 `AI_STALE_RUN` 等都有明确错误码与降级/重试处置。
 - 输出经 `content_policy` 与 `hintLevel` 校验，禁止泄露隐藏测试或系统内部信息；引用必须来自本次检索片段。
 - 索引入库强制读取 `knowledge/verify_queries.json`（≥10 条固定查询）做抽样验证，全部命中预期文档才单请求原子切换别名；失败保留旧别名并清理新集合。检索按活动别名指向的 `knowledge_v{n}` 强制过滤 `indexVersion`。
+- 活动索引版本不可变：同版本重复构建仅在内容逐点一致时做只读幂等复用；内容变更必须提升 `indexVersion`。DB 中 `REVOKED` 状态优先于 manifest，重建自动跳过已撤销文档，只有显式 `reapprove` 才能恢复。
+- 检索评测 `evaluation/eval_retrieval.py` 直接按 Top5 片段（非业务检索器 ≤4 片段裁剪）计算文档级 Recall@5；离线模式先用 12 条固定验证查询构建索引并检查构建结果，报告门禁字段为 null。
 - 启动自检：配置/凭据缺失或非法、数据库不可达、MySQL Alembic 未到 `0001_initial` 均拒绝启动；启用消费者时还会检查 Redis/Qdrant 与 RabbitMQ 连接。
 - 指标：`/metrics` 暴露模型调用/错误/重试、预算拒绝与超额、Schema 校验与修复、模板降级、检索降级、任务成功/失败、MQ ACK/NACK/DLQ、耗时汇总等计数；后台任务每小时清理过期上下文快照（7 天）与 run/tool/model 记录（30 天），也可 `python -m app.observability.cleanup` 手动触发。
 

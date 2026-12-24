@@ -9,7 +9,7 @@
 | `samples_60.jsonl` | 60 个 Java 提交样本：CE 10、WA 18（含 4 个多轮场景）、TLE 10、RE 10、MLE 2、OUTPUT_LIMIT 2、AC 5、安全注入 3；含初始诊断标签与禁用内容 | **候选集，待人工审核** |
 | `retrieval_queries_30.jsonl` | 32 条检索问题：28 条标注应命中文档，4 条无结果场景 | **候选集，待人工审核** |
 | `build_datasets.py` | 生成上述候选集的脚本（可重复生成） | 已运行 |
-| `eval_retrieval.py` | 检索评测：Recall@5、Hit@5、无结果误引用率 | 已提供离线冒烟与实时模式 |
+| `eval_retrieval.py` | 检索评测：文档级 Recall@5、Hit@5、无结果误引用率；直接取 Top5 片段（不经业务检索器 ≤4 片段裁剪），带语言/APPROVED/indexVersion 过滤 | 已提供离线冒烟与实时模式 |
 | `reports/retrieval_report.json` | 离线冒烟产物（字符 2-gram 哈希向量，仅验证数据结构与脚本） | **不可作为门禁结论** |
 
 ## 为什么还没有“已人工审核”结论
@@ -37,7 +37,7 @@ python evaluation/eval_retrieval.py --offline
 python evaluation/eval_retrieval.py --live
 ```
 
-实时报告输出 `recallAt5`、`hitAt5`、`noResultFalseCitationCount` 与门禁判定，门禁目标 `Recall@5 >= 0.80`、无结果场景误引用为 0。
+指标口径：直接对活动集合做 Top5 片段检索（带 `language`/`reviewStatus=APPROVED`/活动 `indexVersion` 过滤与阈值），按 `documentId` 去重后计算文档级 Recall@5/Hit@5，不受业务检索器 `max_chunks=4`、每文档 ≤2、Token 预算裁剪影响；`--threshold` 可用于 0.50~0.75 阈值标定扫描。实时报告输出 `recallAt5`、`hitAt5`、`noResultFalseCitationCount`、`degradedQueryCount` 与门禁判定，门禁目标 `Recall@5 >= 0.80`、无结果场景误引用为 0、无降级查询；离线冒烟的门禁字段固定为 null，不可用于发布结论。
 
 ## Baseline 对照实验（15.2，待真实环境执行）
 
