@@ -7,6 +7,14 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
+class VectorStoreError(RuntimeError):
+    """向量库访问失败（区别于“别名不存在”这类正常结果）。"""
+
+
+class AliasQueryError(VectorStoreError):
+    """查询活动别名失败；调用方不得当作别名缺失处理。"""
+
+
 @dataclass
 class VectorPoint:
     id: str
@@ -241,10 +249,11 @@ class QdrantVectorStore:
 
     def alias_collection(self, alias: str) -> str | None:
         # get_collection_aliases 的参数是物理集合名，不能传别名；这里用全局 get_aliases 扫描。
+        # 注意：查询异常必须抛出 AliasQueryError，不能返回 None（否则会被误判为“别名不存在”）。
         try:
             aliases = self.client.get_aliases()
-        except Exception:
-            return None
+        except Exception as exc:
+            raise AliasQueryError(f"查询向量库别名失败: {alias}") from exc
         for description in getattr(aliases, "aliases", []) or []:
             if getattr(description, "alias_name", None) == alias:
                 return getattr(description, "collection_name", None)

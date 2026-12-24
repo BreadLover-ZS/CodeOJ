@@ -8,7 +8,13 @@ from app.core.tokens import TokenCounter
 from app.rag.chunker import chunk_document
 from app.rag.indexer import KnowledgeIndexer, SourceDocument, load_manifest
 from app.rag.retriever import KnowledgeRetriever
-from app.rag.vector_store import InMemoryVectorStore, QdrantVectorStore, ScoredPoint, VectorPoint
+from app.rag.vector_store import (
+    AliasQueryError,
+    InMemoryVectorStore,
+    QdrantVectorStore,
+    ScoredPoint,
+    VectorPoint,
+)
 
 
 class KeywordEmbedder:
@@ -247,6 +253,17 @@ async def test_retriever_degrades_on_missing_alias_or_store_failure(counter):
     failed = await retriever2.search("多组输入")
     assert failed.degraded is True and failed.chunks == [] and failed.reason == "RuntimeError"
 
+    class AliasTimeoutStore(InMemoryVectorStore):
+        def alias_collection(self, alias):
+            raise AliasQueryError("alias query timeout")
+
+    alias_timeout = KnowledgeRetriever(
+        embedder=embedder, store=AliasTimeoutStore(), alias="knowledge_active", counter=counter
+    )
+    timed_out = await alias_timeout.search("多组输入")
+    assert timed_out.degraded is True and timed_out.chunks == []
+    assert timed_out.reason == "AliasQueryError"
+
     class NoResultStore(InMemoryVectorStore):
         def search(self, collection, vector, limit, query_filter):
             return [ScoredPoint("x", 0.10, {"documentId": "d", "content": "低相关"})]
@@ -421,3 +438,227 @@ def test_qdrant_adapter_uses_global_alias_scan_and_atomic_typed_switch():
     # 已指向目标集合时不重复操作
     store.switch_alias("knowledge_active", "knowledge_v2")
     assert len(fake.operations) == 2
+
+
+@pytest.mark.asyncio
+async def test_alias_query_failure_never_deletes_active_collection_or_marks_revoked(engine, counter):
+    """P1：查询活动别名超时必须与别名缺失区分，不得误删活动集合或造成 DB/向量不一致。"""
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    class FlakyAliasStore(InMemoryVectorStore):
+        fail_alias_query = False
+
+        def alias_collection(self, alias):
+            if self.fail_alias_query:
+                raise AliasQueryError("get_aliases timeout")
+            return super().alias_collection(alias)
+
+    store = FlakyAliasStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs = [make_doc("doc-multi", "多组输入", "## 读取\n版本1 多组输入循环读取。", version=1)]
+    verify_v1 = await make_verify_queries(embedder, [("多组输入", "doc-multi")])
+    with session_scope() as session:
+        built = await indexer.build(docs, "v1", session=session, verify_queries=verify_v1)
+    assert built["ok"] is True
+    before = {pid: dict(p.payload) for pid, p in store.collections["knowledge_v1"].items()}
+
+    # 同版本重建期间查询别名失败：必须返回明确错误，活动集合与别名保持完好
+    store.fail_alias_query = True
+    with session_scope() as session:
+        failed = await indexer.build(docs, "v1", session=session, verify_queries=verify_v1)
+    assert failed["ok"] is False
+    assert any("ALIAS_QUERY_FAILED" in error for error in failed["errors"])
+    assert "knowledge_v1" in store.collections
+    assert {pid: dict(p.payload) for pid, p in store.collections["knowledge_v1"].items()} == before
+
+    # 撤销期间查询别名失败：抛错且 DB 保持 APPROVED、向量保持可检索，运算符可安全重试
+    with session_scope() as session:
+        with pytest.raises(AliasQueryError):
+            indexer.revoke_document("doc-multi", session=session)
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "APPROVED"
+    assert any(p.payload["documentId"] == "doc-multi" for p in store.collections["knowledge_v1"].values())
+
+    store.fail_alias_query = False
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    # 别名恢复可查询后，重试撤销成功且 DB/向量一致
+    with session_scope() as session:
+        indexer.revoke_document("doc-multi", session=session)
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "REVOKED"
+    assert not any(p.payload["documentId"] == "doc-multi" for p in store.collections["knowledge_v1"].values())
+
+
+@pytest.mark.asyncio
+async def test_switch_alias_response_lost_treats_effective_switch_as_success(engine, counter):
+    """P1：switch_alias 已生效但响应丢失，不得清理刚生效的新集合，按成功提交 DB。"""
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    class LostResponseStore(InMemoryVectorStore):
+        def __init__(self):
+            super().__init__()
+            self.lose_next_switch_response = False
+
+        def switch_alias(self, alias, collection):
+            super().switch_alias(alias, collection)
+            if self.lose_next_switch_response:
+                self.lose_next_switch_response = False
+                raise TimeoutError("alias switch response lost")
+
+    store = LostResponseStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs_v1 = [make_doc("doc-multi", "多组输入", "## 读取\n版本1 多组输入循环读取。", version=1)]
+    verify_v1 = await make_verify_queries(embedder, [("多组输入", "doc-multi")])
+    with session_scope() as session:
+        assert (await indexer.build(docs_v1, "v1", session=session, verify_queries=verify_v1))["ok"]
+
+    docs_v2 = [make_doc("doc-multi", "多组输入", "## 读取\n版本2 多组输入循环读取。", version=2)]
+    store.lose_next_switch_response = True
+    with session_scope() as session:
+        result = await indexer.build(docs_v2, "v2", session=session, verify_queries=verify_v1)
+    assert result["ok"] is True
+    assert result["aliasConfirmedAfterError"] is True
+    assert store.alias_collection("knowledge_active") == "knowledge_v2"
+    assert "knowledge_v2" in store.collections
+    assert any(p.payload["documentVersion"] == 2 for p in store.collections["knowledge_v2"].values())
+    with session_scope() as session:
+        stored = session.get(KnowledgeDocument, "doc-multi")
+        assert stored.documentVersion == 2 and stored.indexedVersion == "v2"
+
+
+@pytest.mark.asyncio
+async def test_switch_alias_failure_branches_never_delete_unconfirmed_or_active_collection(engine, counter):
+    """P1：确认未切换才清理新集合；确认失败时保留集合待人工核对；未生效时回滚 DB 并清理新集合。"""
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    class SwitchFailureStore(InMemoryVectorStore):
+        def __init__(self):
+            super().__init__()
+            self.mode = "none"
+            self.fail_alias_query = False
+
+        def alias_collection(self, alias):
+            if self.fail_alias_query:
+                raise AliasQueryError("alias query unavailable")
+            return super().alias_collection(alias)
+
+        def switch_alias(self, alias, collection):
+            if self.mode == "none":
+                return super().switch_alias(alias, collection)
+            if self.mode == "uncertain":
+                self.fail_alias_query = True
+                raise TimeoutError("switch timeout")
+            raise ConnectionError("switch rejected")
+
+    store = SwitchFailureStore()
+    embedder = KeywordEmbedder()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    docs_v1 = [make_doc("doc-multi", "多组输入", "## 读取\n版本1 多组输入循环读取。", version=1)]
+    verify_v1 = await make_verify_queries(embedder, [("多组输入", "doc-multi")])
+    with session_scope() as session:
+        assert (await indexer.build(docs_v1, "v1", session=session, verify_queries=verify_v1))["ok"]
+
+    # 1) 切换明确未生效：回滚 DB、清理 v2、别名仍 v1
+    docs_v2 = [make_doc("doc-multi", "多组输入", "## 读取\n版本2 多组输入循环读取。", version=2)]
+    store.mode = "reject"
+    with session_scope() as session:
+        rejected = await indexer.build(docs_v2, "v2", session=session, verify_queries=verify_v1)
+    assert rejected["ok"] is False
+    assert "knowledge_v2" not in store.collections
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+    with session_scope() as session:
+        assert session.get(KnowledgeDocument, "doc-multi").documentVersion == 1
+
+    # 2) 切换响应丢失且确认查询也失败：绝不删除 v2，标记待人工核对
+    store.mode = "uncertain"
+    with session_scope() as session:
+        uncertain = await indexer.build(docs_v2, "v2", session=session, verify_queries=verify_v1)
+    assert uncertain["ok"] is False
+    assert uncertain.get("collectionRetained") is True
+    assert any("ALIAS_SWITCH_UNCERTAIN" in error for error in uncertain["errors"])
+    assert "knowledge_v2" in store.collections
+    with session_scope() as session:
+        assert session.get(KnowledgeDocument, "doc-multi").documentVersion == 1
+    store.fail_alias_query = False
+    assert store.alias_collection("knowledge_active") == "knowledge_v1"
+
+
+@pytest.mark.asyncio
+async def test_revoke_during_build_is_not_overwritten_and_excluded_before_publish(engine, counter):
+    """P1：构建期间管理员撤销文档，发布前复验必须跳过并从新集合移除，DB 不得被改回 APPROVED。"""
+    from app.models.db import KnowledgeDocument
+    from app.repositories.db import session_scope
+
+    store = InMemoryVectorStore()
+    base_embedder = KeywordEmbedder()
+    hook_indexer: KnowledgeIndexer | None = None
+
+    class RevokingDuringEmbed(KeywordEmbedder):
+        triggered = False
+
+        async def embed(self, texts):
+            if hook_indexer is not None and not self.triggered:
+                self.triggered = True
+                with session_scope() as revoke_session:
+                    hook_indexer.revoke_document("doc-multi", session=revoke_session)
+            return await base_embedder.embed(texts)
+
+    embedder = RevokingDuringEmbed()
+    indexer = KnowledgeIndexer(
+        store=store, embedder=embedder, counter=counter, alias="knowledge_active",
+        dimension=4, chunk_max_tokens=200, chunk_overlap_tokens=20,
+    )
+    hook_indexer = indexer
+    docs = [
+        make_doc("doc-multi", "多组输入", "## 读取\n多组输入循环读取。", version=1),
+        make_doc("doc-tle", "复杂度", "## 优化\n复杂度分析降低时间复杂度。", version=1),
+    ]
+    verify_both = await make_verify_queries(
+        embedder, [("多组输入", "doc-multi"), ("复杂度", "doc-tle")]
+    )
+    # 先完成一次正常构建建立 DB/活动索引，避免本次首建触发 hook 的初始 embedding 注入干扰
+    embedder.triggered = True
+    with session_scope() as session:
+        assert (await indexer.build(docs, "v1", session=session, verify_queries=verify_both))["ok"]
+    with session_scope() as session:
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "APPROVED"
+
+    # 构建 v2 时，在 embedding 阶段并发执行管理员撤销（v2 验证只要求 doc-tle）
+    embedder.triggered = False
+    verify_tle = await make_verify_queries(embedder, [("复杂度", "doc-tle")])
+    embedder.triggered = False
+    with session_scope() as session:
+        result = await indexer.build(docs, "v2", session=session, verify_queries=verify_tle)
+    assert result["ok"] is True, result
+    assert result["skippedRevoked"] == ["doc-multi"]
+    assert result["documents"] == ["doc-tle"]
+    assert store.alias_collection("knowledge_active") == "knowledge_v2"
+    assert all(
+        p.payload["documentId"] == "doc-tle" for p in store.collections["knowledge_v2"].values()
+    )
+    with session_scope() as session:
+        assert session.get(KnowledgeDocument, "doc-multi").reviewStatus == "REVOKED"
+        assert session.get(KnowledgeDocument, "doc-tle").reviewStatus == "APPROVED"
+
+
+def test_qdrant_alias_query_failure_raises_instead_of_returning_none():
+    class BrokenAliasClient:
+        def get_aliases(self):
+            raise TimeoutError("qdrant timeout")
+
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store.client = BrokenAliasClient()
+    with pytest.raises(AliasQueryError):
+        store.alias_collection("knowledge_active")

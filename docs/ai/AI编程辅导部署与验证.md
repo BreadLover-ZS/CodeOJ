@@ -128,3 +128,22 @@
 | Python Ruff | 通过 |
 | 离线检索冒烟 | 32 条查询全部执行，0 条降级；`metricScope=top5-chunks-dedup-by-document`，门禁字段为 null（仅冒烟） |
 | Java / 前端 | 本轮未修改，沿用上一轮通过结果 |
+
+
+## 八、第六轮独立验收修复记录（发布与撤销一致性）
+
+| 问题 | 原风险 | 修复内容 | 回归测试 |
+| --- | --- | --- | --- |
+| P1 活动别名查询异常被当作“不存在” | Qdrant `get_aliases()` 超时时 `alias_collection` 返回 `None`，同版本重建会误删活动集合；撤销会在向量未删除时把 DB 置为 `REVOKED` | 新增 `AliasQueryError`：查询异常向上抛出，`None` 仅表示别名确实不存在；构建返回 `ALIAS_QUERY_FAILED` 且不触碰任何集合；撤销先查别名并删除活动向量成功后再提交 `REVOKED`，查询/删除失败不落库、可重试 | `test_qdrant_alias_query_failure_raises_instead_of_returning_none`、`test_alias_query_failure_never_deletes_active_collection_or_marks_revoked`、`test_retriever_degrades_on_missing_alias_or_store_failure` |
+| P1 别名切换成功但响应丢失时误删新集合 | `switch_alias` 抛异常后直接删除目标集合并回滚 DB，线上别名却已指向被删集合；确认失败时同样破坏状态 | 切换异常后重新查询别名实际指向：指向目标集合则按成功提交 DB 并返回 `aliasConfirmedAfterError`；明确未生效才回滚并清理新集合；无法确认则保留集合并返回 `ALIAS_SWITCH_UNCERTAIN`/`collectionRetained=true` | `test_switch_alias_response_lost_treats_effective_switch_as_success`、`test_switch_alias_failure_branches_never_delete_unconfirmed_or_active_collection` |
+| P1 构建期间撤销的知识被发布覆盖 | 构建只在开始时读取撤销状态，发布前不复验，构建结束时把已撤销文档重新写为 `APPROVED` | 发布与撤销共用协调锁（MySQL `GET_LOCK`，SQLite 进程锁）；发布临界区内对文档撤销状态 `FOR UPDATE` 复验，发现新撤销则从新集合移除、跳过 DB 写入并重新抽样验证；`_record_db` 禁止覆盖 `REVOKED`（`DocumentRevokedError`）；撤销与重新审核均在锁内执行 | `test_revoke_during_build_is_not_overwritten_and_excluded_before_publish` |
+
+### 第六轮本地验证结果
+
+| 验证项 | 结果 |
+| --- | --- |
+| Python 测试 | 76 passed |
+| Python Ruff | 通过 |
+| 离线检索冒烟 | 32 条查询全部执行，0 条降级；报告可复现 |
+| 既有故障注入模拟 | 预算/指标 3 场景、索引/撤销/评测 5 场景全部通过 |
+| Java / 前端 | 本轮未修改，沿用上一轮通过结果 |
