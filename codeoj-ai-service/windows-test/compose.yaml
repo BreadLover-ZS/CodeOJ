@@ -1,0 +1,52 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: codeoj_ai
+      MYSQL_USER: codeoj_ai
+      MYSQL_PASSWORD: ${RUN_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u codeoj_ai codeoj_ai -e 'SELECT 1'"]
+      interval: 4s
+      timeout: 5s
+      retries: 35
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 30
+  mq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: smoke
+      RABBITMQ_DEFAULT_PASS: ${RUN_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+  vector:
+    image: qdrant/qdrant:v1.15.0
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+  check:
+    build:
+      context: ..
+      dockerfile: windows-test/Dockerfile
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mq: {condition: service_healthy}
+      vector: {condition: service_started}
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PASSWORD: ${RUN_PASSWORD:?}
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://smoke:${RUN_PASSWORD:?}@mq:5672/
+      QDRANT_URL: http://vector:6333
+    command: ["sh", "-ec", "python -m pytest -q -o addopts='' tests && alembic upgrade head && python -u windows-test/check.py"]
+networks:
+  default:
+    internal: true
