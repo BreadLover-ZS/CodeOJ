@@ -16,3 +16,15 @@ __pycache__/
 
 # Python 打包生成物
 *.egg-info/
+
+# 本地环境变量与密钥
+codeoj-ai-service/.env
+
+# Python 本地虚拟环境
+.venv/
+
+# 本地真实环境联调脚本、日志、容器密钥与评审工作簿（含本机密码，仅留本地）
+outputs/local/
+
+# Windows 打包验收运行日志
+codeoj-ai-service/windows-test/result-*.txt
