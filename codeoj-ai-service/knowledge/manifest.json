@@ -8,9 +8,11 @@
       "tags": [
         "多组输入",
         "Scanner",
-        "EOF"
+        "EOF",
+        "状态污染",
+        "每组输出一行"
       ],
-      "documentVersion": 2,
+      "documentVersion": 3,
       "reviewStatus": "APPROVED",
       "reviewer": "project-maintainer",
       "file": "java-multi-case-input.md"
@@ -38,24 +40,32 @@
       "tags": [
         "TLE",
         "复杂度",
-        "循环"
+        "循环",
+        "死循环",
+        "字符串拼接"
       ],
-      "documentVersion": 1,
+      "documentVersion": 2,
       "reviewStatus": "APPROVED",
       "reviewer": "project-maintainer",
       "file": "java-tle-complexity.md"
     },
     {
       "documentId": "java-runtime-errors",
-      "title": "数组越界与空指针等运行时错误",
+      "title": "Java 运行时错误排查：数组越界、空指针、除零与栈溢出",
       "source": "原创；项目维护者授权用于 CodeOJ 辅导",
       "language": "java",
       "tags": [
         "RE",
         "数组越界",
-        "空指针"
+        "ArrayIndexOutOfBoundsException",
+        "空指针",
+        "NullPointerException",
+        "equals",
+        "除零",
+        "ArithmeticException",
+        "栈溢出"
       ],
-      "documentVersion": 1,
+      "documentVersion": 2,
       "reviewStatus": "APPROVED",
       "reviewer": "project-maintainer",
       "file": "java-runtime-errors.md"
@@ -67,9 +77,12 @@
       "language": "general",
       "tags": [
         "输出格式",
-        "调试输出"
+        "空格",
+        "换行",
+        "调试输出",
+        "OUTPUT_LIMIT"
       ],
-      "documentVersion": 1,
+      "documentVersion": 2,
       "reviewStatus": "APPROVED",
       "reviewer": "project-maintainer",
       "file": "java-output-limit.md"

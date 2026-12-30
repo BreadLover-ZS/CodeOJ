@@ -351,6 +351,25 @@ def build_graph(deps: AgentDeps):
         base = state.get("contextText") or ""
         return summary + "\n【上下文】\n" + base
 
+    _FALLBACK_QUERIES = {
+        "WA": "多组输入 循环 状态重置 输入处理 输出格式 边界",
+        "TLE": "TLE 复杂度 双重循环 死循环 循环推进 时间复杂度",
+        "RE": "数组越界 空指针 除零 栈溢出 运行时错误",
+        "CE": "Java 编译错误 语法 Scanner 导入",
+        "MLE": "内存限制 数组规模 递归深度",
+        "OUTPUT_LIMIT": "输出格式 空格 换行 调试输出 输出超限",
+    }
+
+    def fallback_queries(state: TutoringState) -> list[str]:
+        """模型跳过检索时的兜底：非 AC 或追问场景按判题结果检索一次，避免无依据提示。"""
+        tutoring = state.get("tutoringContext") or {}
+        judge = tutoring.get("judge") or {}
+        verdict = str(judge.get("verdict") or "").upper()
+        base = _FALLBACK_QUERIES.get(verdict)
+        if base is None and (state.get("intent") in ("MORE_HINT", "EXPLAIN") or int(state.get("turnNo") or 1) > 1):
+            base = "循环 状态重置 输入处理 输出格式 边界"
+        return [base] if base else []
+
     async def plan(state: TutoringState) -> dict[str, Any]:
         updates = _begin(deps, state, "plan")
         plan_calls = int(state.get("planCalls", 0)) + 1
@@ -383,7 +402,10 @@ def build_graph(deps: AgentDeps):
                     if len(queries) >= 2:
                         break
         updates["queries"] = queries
-        if not need or not queries or deps.retriever is None or int(state.get("retrievalCount", 0)) >= settings.max_retrieval_calls:
+        if isinstance(parsed, dict) and (not need or not queries) and deps.retriever is not None and int(state.get("retrievalCount", 0)) < settings.max_retrieval_calls:
+            queries = fallback_queries(state)
+            updates["queries"] = queries
+        if not updates["queries"] or deps.retriever is None or int(state.get("retrievalCount", 0)) >= settings.max_retrieval_calls:
             updates["queries"] = []
         if not updates["queries"]:
             # 不再检索：没有片段时视为跳过检索的降级

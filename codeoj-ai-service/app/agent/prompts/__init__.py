@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-PROMPT_VERSION = "tutoring-v1"
-PLAN_PROMPT_VERSION = "plan-v1"
+PROMPT_VERSION = "tutoring-v2"
+PLAN_PROMPT_VERSION = "plan-v2"
 COMPOSE_PROMPT_VERSION = "compose-v1"
 REPAIR_PROMPT_VERSION = "repair-v1"
 
@@ -41,6 +41,10 @@ PLAN_SYSTEM = (
     SYSTEM_GUARD
     + "\n当前阶段 plan：判断是否需要检索知识库来支持本次辅导。最多给出 2 条检索查询（每条 ≤200 字符），"
     "每条查询只描述要查的知识点，不含用户代码、密钥或隐藏数据。"
+    "\n规则：只要判题结果不是 AC（如 WA、TLE、RE、CE、MLE、OUTPUT_LIMIT），或用户提出了追问/请求提示，"
+    "通常都应该检索知识库，必须输出 needKnowledge=true 并给出 1-2 条面向知识点的中文查询"
+    "（例如“循环 状态重置 累加”“数组越界 空指针 除零”“TLE 复杂度 死循环”“输出格式 调试输出 OUTPUT_LIMIT”）。"
+    "即使题目看起来简单，也优先检索一次以避免无依据回答；只有明显与 Java 编程辅导无关时才输出 needKnowledge=false。"
     "\n输出 JSON：{\"needKnowledge\": true/false, \"queries\": [\"...\"]}。"
 )
 

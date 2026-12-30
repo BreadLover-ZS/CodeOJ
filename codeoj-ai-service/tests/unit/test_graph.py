@@ -267,7 +267,9 @@ async def test_plan_skips_knowledge_marks_retrieval_degraded_and_composes_withou
         json.dumps({"needKnowledge": False, "queries": []}),
         compose_envelope(result_payload(retrieval_degraded=True)),
     ]
-    runner, model, java, retriever = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, retriever = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     state = outcome.state
@@ -276,6 +278,24 @@ async def test_plan_skips_knowledge_marks_retrieval_degraded_and_composes_withou
     assert [c["purpose"] for c in model.calls] == ["PLAN", "COMPOSE"]
     assert "无可靠检索结果" in model.calls[-1]["messages"][1]["content"]
     assert java.complete_calls[0]["result"]["retrievalDegraded"] is True
+
+
+@pytest.mark.asyncio
+async def test_plan_model_skip_falls_back_to_retrieval_for_non_ac(settings, harness):
+    citation = {"documentId": "java-multi-case-input", "documentVersion": 2, "chunkId": CHUNK_ID, "title": "Java 多组输入处理"}
+    script = [
+        json.dumps({"needKnowledge": False, "queries": []}),
+        json.dumps({"needKnowledge": False, "queries": []}),
+        compose_envelope(result_payload(citations=[citation])),
+    ]
+    runner, model, java, retriever = harness(script)
+    outcome = await runner.handle_message(dispatch_message())
+    assert outcome.action == "ack"
+    state = outcome.state
+    assert len(retriever.queries) == 1 and "多组输入" in retriever.queries[0]
+    assert state["retrievalDegraded"] is False
+    assert state["retrievalRefs"][0]["chunkId"] == CHUNK_ID
+    assert [c["purpose"] for c in model.calls] == ["PLAN", "PLAN", "COMPOSE"]
 
 
 @pytest.mark.asyncio
@@ -325,7 +345,9 @@ async def test_invalid_json_repaired_once_then_succeeds(settings, harness):
         "这不是 JSON",
         compose_envelope(result_payload(retrieval_degraded=True)),
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     state = outcome.state
@@ -345,7 +367,9 @@ async def test_invalid_output_twice_falls_back_to_valid_template(settings, harne
         bad,
         bad,
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     state = outcome.state
@@ -367,7 +391,9 @@ async def test_content_policy_violation_repaired_to_local_hint_or_fallback(setti
         compose_envelope(result_payload(retrieval_degraded=True),
                          summary="修复为不含代码的提示。"),
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     assert outcome.state["templateDegraded"] is False
@@ -431,7 +457,9 @@ async def test_model_timeout_after_send_preserves_reserved_and_fails_task_retry(
         ModelError("AI_MODEL_TIMEOUT", "read timeout", retryable=True, sent=True),
         ModelError("AI_MODEL_TIMEOUT", "read timeout", retryable=True, sent=True),
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     assert java.fail_calls[0]["errorCode"] == "AI_MODEL_TIMEOUT"
@@ -456,7 +484,9 @@ async def test_model_timeout_then_retry_success_records_both_reservations(settin
         ModelError("AI_MODEL_TIMEOUT", "read timeout", retryable=True, sent=True),
         compose_envelope(result_payload(retrieval_degraded=True)),
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack" and outcome.state["completed"] is True
     assert len(model.calls) == 3
@@ -482,7 +512,9 @@ async def test_model_connect_failure_not_sent_aborts_reservation(settings, engin
         ModelError("AI_MODEL_UNAVAILABLE", "connect failed", retryable=True, sent=False),
         ModelError("AI_MODEL_UNAVAILABLE", "connect failed", retryable=True, sent=False),
     ]
-    runner, model, java, _ = harness(script)
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, _ = harness(script, java=java)
     outcome = await runner.handle_message(dispatch_message())
     assert outcome.action == "ack"
     assert len(model.calls) == 3
@@ -497,6 +529,7 @@ async def test_model_connect_failure_not_sent_aborts_reservation(settings, engin
 @pytest.mark.asyncio
 async def test_stale_run_on_complete_is_acked_and_run_abandoned(settings, harness):
     java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
     java.complete_error = StaleRunError("AI_STALE_RUN")
     script = [
         json.dumps({"needKnowledge": False, "queries": []}),

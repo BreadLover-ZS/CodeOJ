@@ -127,6 +127,11 @@ def _planned_points(doc: SourceDocument, chunks: list[Chunk], index_version: str
     ]
 
 
+def _embedding_text(doc: SourceDocument, chunk: Chunk) -> str:
+    """检索向量使用“文档标题 + 分块正文”的上下文文本；分块原文仍按 content 存储与引用。"""
+    return f"{doc.title}\n{chunk.content}"
+
+
 def _point_signature(point: VectorPoint) -> tuple[Any, ...]:
     payload = point.payload or {}
     return (
@@ -358,7 +363,7 @@ class KnowledgeIndexer:
         errors: list[str] = []
         try:
             for doc, chunks in plans:
-                vectors = await self.embedder.embed([c.content for c in chunks])
+                vectors = await self.embedder.embed([_embedding_text(doc, c) for c in chunks])
                 if len(vectors) != len(chunks):
                     raise RuntimeError(f"文档 {doc.document_id} Embedding 数量与分块数量不一致")
                 points = _planned_points(doc, chunks, index_version)

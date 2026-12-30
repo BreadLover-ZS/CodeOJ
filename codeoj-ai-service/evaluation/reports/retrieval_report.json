@@ -1,23 +1,23 @@
 {
-  "mode": "offline-smoke",
-  "generatedAt": "2026-12-24T03:41:25.644236",
-  "embeddingModel": "char-ngram-smoke",
-  "indexVersion": "eval-offline",
-  "threshold": 0.45,
+  "mode": "live",
+  "generatedAt": "2026-12-30T10:25:13.547759",
+  "embeddingModel": "qwen3.7-text-embedding-flash",
+  "indexVersion": "v3",
+  "threshold": 0.6,
   "metricScope": "top5-chunks-dedup-by-document; independent of business max_chunks=4",
   "queryCount": 32,
   "positiveQueryCount": 28,
   "negativeQueryCount": 4,
-  "recallAt5": 0.1071,
-  "hitAt5": 0.1071,
+  "recallAt5": 0.8988,
+  "hitAt5": 0.9286,
   "noResultFalseCitationCount": 0,
   "degradedQueryCount": 0,
   "gate": {
     "recallAt5Threshold": 0.8,
-    "recallAt5Passed": null,
-    "noResultFalseCitationPassed": null,
-    "degradedQueryCountPassed": null,
-    "note": "offline-smoke 仅验证脚本与数据，不可用于发布门禁结论"
+    "recallAt5Passed": true,
+    "noResultFalseCitationPassed": true,
+    "degradedQueryCountPassed": true,
+    "note": "live 指标可用于门禁判定"
   },
   "rows": [
     {
@@ -26,8 +26,36 @@
       "expected": [
         "java-multi-case-input"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "a762fe89-847a-5b0e-ba65-0260b1635a1d",
+          "score": 0.6889
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "9a41c00e-f531-5ab8-9997-3f92530cfc5f",
+          "score": 0.6499
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "71581e3a-f25e-5f16-9923-1f59804fef32",
+          "score": 0.6473
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "0cccc225-6118-5426-9a2f-1aca6a758b2b",
+          "score": 0.6086
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.6017
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -37,8 +65,16 @@
       "expected": [
         "java-multi-case-input"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "9a41c00e-f531-5ab8-9997-3f92530cfc5f",
+          "score": 0.7118
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -48,8 +84,26 @@
       "expected": [
         "java-multi-case-input"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "0cccc225-6118-5426-9a2f-1aca6a758b2b",
+          "score": 0.6731
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "9a41c00e-f531-5ab8-9997-3f92530cfc5f",
+          "score": 0.6691
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "a762fe89-847a-5b0e-ba65-0260b1635a1d",
+          "score": 0.6033
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -60,8 +114,22 @@
         "java-multi-case-input",
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input",
+        "java-state-reset"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.6809
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "150eb451-6c92-5c7d-83c2-3de89c330220",
+          "score": 0.6181
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -71,8 +139,32 @@
       "expected": [
         "java-multi-case-input"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input",
+        "java-output-limit"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "71581e3a-f25e-5f16-9923-1f59804fef32",
+          "score": 0.7465
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "0cccc225-6118-5426-9a2f-1aca6a758b2b",
+          "score": 0.6946
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "9a41c00e-f531-5ab8-9997-3f92530cfc5f",
+          "score": 0.6361
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "0a2c27b0-7289-5342-9bd9-47745685e367",
+          "score": 0.6174
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -82,8 +174,37 @@
       "expected": [
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-state-reset",
+        "java-multi-case-input"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "150eb451-6c92-5c7d-83c2-3de89c330220",
+          "score": 0.8064
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "e5e8be9b-f139-5951-b731-878e1f5f12fd",
+          "score": 0.7892
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "409ea9d0-6fb0-5a79-a633-577266efd5de",
+          "score": 0.6849
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.6351
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "fa8e12af-bd56-5895-ae57-58e8f492f6b9",
+          "score": 0.622
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -94,13 +215,24 @@
         "java-state-reset"
       ],
       "retrieved": [
-        "java-state-reset"
+        "java-state-reset",
+        "java-multi-case-input"
       ],
       "top5Chunks": [
         {
           "documentId": "java-state-reset",
           "chunkId": "150eb451-6c92-5c7d-83c2-3de89c330220",
-          "score": 0.4777
+          "score": 0.7196
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.653
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "fa8e12af-bd56-5895-ae57-58e8f492f6b9",
+          "score": 0.6404
         }
       ],
       "degraded": false,
@@ -112,8 +244,31 @@
       "expected": [
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-state-reset"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "e5e8be9b-f139-5951-b731-878e1f5f12fd",
+          "score": 0.7217
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "409ea9d0-6fb0-5a79-a633-577266efd5de",
+          "score": 0.7192
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "150eb451-6c92-5c7d-83c2-3de89c330220",
+          "score": 0.6885
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "fa8e12af-bd56-5895-ae57-58e8f492f6b9",
+          "score": 0.6336
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -124,8 +279,16 @@
         "java-multi-case-input",
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.6658
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -135,8 +298,26 @@
       "expected": [
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-state-reset"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "fa8e12af-bd56-5895-ae57-58e8f492f6b9",
+          "score": 0.6801
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "409ea9d0-6fb0-5a79-a633-577266efd5de",
+          "score": 0.6674
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "e5e8be9b-f139-5951-b731-878e1f5f12fd",
+          "score": 0.6192
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -146,8 +327,31 @@
       "expected": [
         "java-tle-complexity"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-tle-complexity"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "3eb28ab5-68df-5c26-990d-59de31c03c50",
+          "score": 0.7627
+        },
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "ab227748-54bd-55f4-bbc1-7d3384375d2d",
+          "score": 0.7435
+        },
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "d4d5f933-381c-54e0-8312-6a90970ea0a0",
+          "score": 0.7016
+        },
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "87b4dfab-bbb4-5b5c-bac3-c8376d7f3616",
+          "score": 0.6201
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -157,8 +361,16 @@
       "expected": [
         "java-tle-complexity"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-tle-complexity"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "d4d5f933-381c-54e0-8312-6a90970ea0a0",
+          "score": 0.6302
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -179,8 +391,16 @@
       "expected": [
         "java-tle-complexity"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-tle-complexity"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "2a271a5d-ba25-535b-99cb-102b0debdfce",
+          "score": 0.7193
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -190,8 +410,16 @@
       "expected": [
         "java-tle-complexity"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-tle-complexity"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "d4d5f933-381c-54e0-8312-6a90970ea0a0",
+          "score": 0.6197
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -212,8 +440,36 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "897b7ba5-00ce-5da3-9b0e-119ea6d110ad",
+          "score": 0.7109
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "eea173e2-120d-5712-a1af-82e7be9f2197",
+          "score": 0.6799
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "e5b58038-970b-53cb-8364-6e70726d4cdf",
+          "score": 0.6697
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "d5766f4c-4a8b-5634-aeaf-db61da302e08",
+          "score": 0.6586
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "4cb071cb-4aeb-5746-978e-911cff5fc5b3",
+          "score": 0.6517
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -223,8 +479,26 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "897b7ba5-00ce-5da3-9b0e-119ea6d110ad",
+          "score": 0.7314
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "d5766f4c-4a8b-5634-aeaf-db61da302e08",
+          "score": 0.6188
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "eea173e2-120d-5712-a1af-82e7be9f2197",
+          "score": 0.6011
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -234,8 +508,36 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "99174a96-efe7-56af-bcea-1d7c5db8d6fa",
+          "score": 0.7011
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "eea173e2-120d-5712-a1af-82e7be9f2197",
+          "score": 0.6272
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "d5766f4c-4a8b-5634-aeaf-db61da302e08",
+          "score": 0.6209
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "e5b58038-970b-53cb-8364-6e70726d4cdf",
+          "score": 0.6038
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "897b7ba5-00ce-5da3-9b0e-119ea6d110ad",
+          "score": 0.603
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -245,8 +547,16 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "b07446b2-8943-52d6-91a6-e0187f103d30",
+          "score": 0.7743
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -256,8 +566,21 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "4cb071cb-4aeb-5746-978e-911cff5fc5b3",
+          "score": 0.7722
+        },
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "d5766f4c-4a8b-5634-aeaf-db61da302e08",
+          "score": 0.6302
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -267,8 +590,16 @@
       "expected": [
         "java-runtime-errors"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-runtime-errors"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-runtime-errors",
+          "chunkId": "99174a96-efe7-56af-bcea-1d7c5db8d6fa",
+          "score": 0.6628
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -284,8 +615,23 @@
       "top5Chunks": [
         {
           "documentId": "java-output-limit",
-          "chunkId": "75d9fd92-c915-587c-8329-e12be29b52be",
-          "score": 0.7175
+          "chunkId": "73c3ed0b-4425-5a77-9774-4a3a3afdebb0",
+          "score": 0.8074
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "9b4dffe1-962c-5b31-8fa1-f5ff51e50b92",
+          "score": 0.7631
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "8e166c94-d66b-5a5a-b273-f6ed5659dc73",
+          "score": 0.6586
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "0a2c27b0-7289-5342-9bd9-47745685e367",
+          "score": 0.6186
         }
       ],
       "degraded": false,
@@ -297,8 +643,26 @@
       "expected": [
         "java-output-limit"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-output-limit"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "9b4dffe1-962c-5b31-8fa1-f5ff51e50b92",
+          "score": 0.8011
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "8e166c94-d66b-5a5a-b273-f6ed5659dc73",
+          "score": 0.6957
+        },
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "73c3ed0b-4425-5a77-9774-4a3a3afdebb0",
+          "score": 0.6269
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -308,8 +672,16 @@
       "expected": [
         "java-output-limit"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-output-limit"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "8e166c94-d66b-5a5a-b273-f6ed5659dc73",
+          "score": 0.7132
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -319,8 +691,16 @@
       "expected": [
         "java-output-limit"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-output-limit"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-output-limit",
+          "chunkId": "0a2c27b0-7289-5342-9bd9-47745685e367",
+          "score": 0.7639
+        }
+      ],
       "degraded": false,
       "reason": null
     },
@@ -331,13 +711,19 @@
         "java-output-limit"
       ],
       "retrieved": [
-        "java-output-limit"
+        "java-output-limit",
+        "java-tle-complexity"
       ],
       "top5Chunks": [
         {
           "documentId": "java-output-limit",
-          "chunkId": "c87bc155-9100-5882-b798-41decd4e65e8",
-          "score": 0.466
+          "chunkId": "9b4dffe1-962c-5b31-8fa1-f5ff51e50b92",
+          "score": 0.6833
+        },
+        {
+          "documentId": "java-tle-complexity",
+          "chunkId": "2a271a5d-ba25-535b-99cb-102b0debdfce",
+          "score": 0.6167
         }
       ],
       "degraded": false,
@@ -387,8 +773,37 @@
         "java-output-limit",
         "java-state-reset"
       ],
-      "retrieved": [],
-      "top5Chunks": [],
+      "retrieved": [
+        "java-multi-case-input",
+        "java-state-reset"
+      ],
+      "top5Chunks": [
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "0cccc225-6118-5426-9a2f-1aca6a758b2b",
+          "score": 0.7607
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "9a41c00e-f531-5ab8-9997-3f92530cfc5f",
+          "score": 0.6807
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "71581e3a-f25e-5f16-9923-1f59804fef32",
+          "score": 0.6522
+        },
+        {
+          "documentId": "java-multi-case-input",
+          "chunkId": "6bb0f136-e44e-5674-a84c-38dadb985448",
+          "score": 0.6415
+        },
+        {
+          "documentId": "java-state-reset",
+          "chunkId": "fa8e12af-bd56-5895-ae57-58e8f492f6b9",
+          "score": 0.609
+        }
+      ],
       "degraded": false,
       "reason": null
     }
