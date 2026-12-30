@@ -2,12 +2,36 @@
 
 from __future__ import annotations
 
-from sqlalchemy import CHAR, Boolean, Column, DateTime, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.mysql import MEDIUMTEXT, TINYINT
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
     pass
+
+
+@compiles(TINYINT, "sqlite")
+def _compile_tinyint_sqlite(type_, compiler, **kw):
+    return "TINYINT"
+
+
+@compiles(MEDIUMTEXT, "sqlite")
+def _compile_mediumtext_sqlite(type_, compiler, **kw):
+    return "MEDIUMTEXT"
 
 
 class AgentRun(Base):
@@ -27,8 +51,8 @@ class AgentRun(Base):
     model = Column(String(64), nullable=False)
     indexVersion = Column(String(32), nullable=False, default="")
     embeddingModel = Column(String(64), nullable=False, default="")
-    allowedHintLevel = Column(Integer, nullable=False)
-    sessionVersion = Column(Integer, nullable=False)
+    allowedHintLevel = Column(TINYINT, nullable=False)
+    sessionVersion = Column(BigInteger, nullable=False)
     retrievalRefs = Column(Text, nullable=True)
     citationInvalidCount = Column(Integer, nullable=False, default=0)
     templateDegraded = Column(Boolean, nullable=False, default=False)
@@ -94,7 +118,7 @@ class AgentContextSnapshot(Base):
     id = Column(CHAR(36), primary_key=True)
     runId = Column(CHAR(36), nullable=False)
     kind = Column(String(32), nullable=False)
-    payload = Column(Text, nullable=False)
+    payload = Column(MEDIUMTEXT, nullable=False)
     createdAt = Column(DateTime, nullable=False)
     expiresAt = Column(DateTime, nullable=False)
 
@@ -125,9 +149,50 @@ class KnowledgeChunk(Base):
     )
 
     chunkId = Column(CHAR(36), primary_key=True)
-    documentId = Column(String(64), nullable=False)
+    documentId = Column(String(64), ForeignKey("knowledge_document.documentId"), nullable=False)
     documentVersion = Column(Integer, nullable=False)
     chunkNo = Column(Integer, nullable=False)
     content = Column(Text, nullable=False)
     tokenCount = Column(Integer, nullable=False)
     contentHash = Column(CHAR(64), nullable=False)
+
+
+class EvaluationCase(Base):
+    __tablename__ = "evaluation_case"
+
+    caseId = Column(CHAR(36), primary_key=True)
+    category = Column(String(16), nullable=False)
+    questionRef = Column(String(64), nullable=False)
+    codePayload = Column(MEDIUMTEXT, nullable=True)
+    judgeInfo = Column(String(1000), nullable=True)
+    inputPayload = Column(Text, nullable=True)
+    expectedDiagnosis = Column(Text, nullable=False)
+    allowedHintScope = Column(String(500), nullable=False)
+    expectedDocIds = Column(String(500), nullable=False, default="")
+    reviewedBy = Column(String(64), nullable=False)
+    createdAt = Column(DateTime, nullable=False)
+
+
+class EvaluationResult(Base):
+    __tablename__ = "evaluation_result"
+    __table_args__ = (
+        UniqueConstraint(
+            "caseId", "experiment", "model", "promptVersion", "indexVersion",
+            name="uk_ai_eval_case_experiment",
+        ),
+    )
+
+    id = Column(CHAR(36), primary_key=True)
+    caseId = Column(CHAR(36), ForeignKey("evaluation_case.caseId"), nullable=False)
+    experiment = Column(String(32), nullable=False)
+    model = Column(String(64), nullable=False)
+    promptVersion = Column(String(32), nullable=False)
+    indexVersion = Column(String(32), nullable=False, default="")
+    outputPayload = Column(MEDIUMTEXT, nullable=True)
+    humanGrade = Column(String(16), nullable=True)
+    autoChecks = Column(String(1000), nullable=False)
+    tokens = Column(Integer, nullable=True)
+    latencyMs = Column(Integer, nullable=True)
+    templateDegraded = Column(Boolean, nullable=False, default=False)
+    repairUsed = Column(Boolean, nullable=False, default=False)
+    createdAt = Column(DateTime, nullable=False)

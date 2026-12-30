@@ -22,6 +22,7 @@ dependencies = [
     "qdrant-client>=1.9",
     "javalang>=0.13",
     "tiktoken>=0.7",
+    "tokenizers>=0.22,<1",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +34,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.core" = ["tokenizers/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

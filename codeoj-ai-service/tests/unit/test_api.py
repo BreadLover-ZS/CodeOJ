@@ -11,7 +11,12 @@ from app.main import create_app
 
 
 def test_startup_self_check_rejects_missing_secret_and_bad_window(tmp_path):
-    settings = Settings(database_url_override=f"sqlite:///{tmp_path / 'x.db'}")
+    settings = Settings(
+        _env_file=None,
+        ai_inner_auth_secret="",
+        model_api_key="",
+        database_url_override=f"sqlite:///{tmp_path / 'x.db'}",
+    )
     problems = settings.startup_problems()
     assert any("AI_INNER_AUTH_SECRET" in p for p in problems)
     assert any("MODEL_API_KEY" in p for p in problems)

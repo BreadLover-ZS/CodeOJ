@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     model_base_url: str = "https://api.deepseek.com/v1"
     model_api_key: str = ""
     model_name: str = "deepseek-chat"
-    model_tokenizer: str = "cl100k_base"
+    model_tokenizer: str = "deepseek_v4"
     model_context_window: int = 32768
     model_timeout_seconds: float = 20.0
     model_max_retries: int = 1
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     tokenizer_margin_tokens: int = 256
 
     # Agent 预算与门槛
-    prompt_version: str = "tutoring-v1"
+    prompt_version: str = "tutoring-v2"
     run_budget_seconds: float = 60.0
     execution_deadline_seconds: int = 90
     recovery_deadline_minutes: int = 10

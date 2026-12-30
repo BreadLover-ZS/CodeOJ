@@ -13,6 +13,17 @@ CLAIM_FALSE_REASONS = {"STALE_EVENT", "TERMINAL", "ACTIVE_RUN", "NOT_DUE", "BUDG
 INTENTS = {"FIRST", "EXPLAIN", "MORE_HINT"}
 
 
+def _as_int(value: Any) -> int | None:
+    """Java 全局把 Long 序列化为字符串（防止 JS 精度丢失），这里兼容数字与纯数字字符串。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
+
+
 def _strict_claim(body: Any) -> dict[str, Any]:
     if not isinstance(body, dict) or not isinstance(body.get("claimed"), bool):
         raise ToolError("AI_CONTEXT_UNAVAILABLE", "invalid claim response")
@@ -24,7 +35,6 @@ def _strict_claim(body: Any) -> dict[str, Any]:
     required = {
         "runId": str,
         "runGeneration": int,
-        "sessionVersion": int,
         "allowedHintLevel": int,
         "turnNo": int,
         "intent": str,
@@ -35,6 +45,9 @@ def _strict_claim(body: Any) -> dict[str, Any]:
         value = body.get(key)
         if not isinstance(value, expected) or isinstance(value, bool):
             raise ToolError("AI_CONTEXT_UNAVAILABLE", f"invalid claim field {key}")
+    session_version = _as_int(body.get("sessionVersion"))
+    if session_version is None:
+        raise ToolError("AI_CONTEXT_UNAVAILABLE", "invalid claim field sessionVersion")
     if body["intent"] not in INTENTS:
         raise ToolError("AI_CONTEXT_UNAVAILABLE", "invalid intent")
     if body["allowedHintLevel"] not in (1, 2, 3):
@@ -43,7 +56,7 @@ def _strict_claim(body: Any) -> dict[str, Any]:
         "claimed": True,
         "runId": body["runId"],
         "runGeneration": body["runGeneration"],
-        "sessionVersion": body["sessionVersion"],
+        "sessionVersion": session_version,
         "allowedHintLevel": body["allowedHintLevel"],
         "turnNo": body["turnNo"],
         "intent": body["intent"],
