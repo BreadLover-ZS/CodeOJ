@@ -282,6 +282,13 @@ const loadAllMessages = async (sessionId: string) => {
     view.messages.nextAfterSequenceNo = next.messages.nextAfterSequenceNo;
     guard += 1;
   }
+  // 后端全局把 Long 序列化为字符串，这里统一还原为数字，避免追问时版本字段类型错误
+  view.version = Number(view.version);
+  view.messages.nextAfterSequenceNo = Number(view.messages.nextAfterSequenceNo);
+  view.messages.items = view.messages.items.map((item) => ({
+    ...item,
+    sequenceNo: Number(item.sequenceNo),
+  }));
   session.value = view;
   return view;
 };
@@ -549,7 +556,7 @@ const submitFollowUp = async (options?: {
       content,
       intent: chosenIntent,
       requestKey: key,
-      expectedSessionVersion: session.value.version,
+      expectedSessionVersion: Number(session.value.version),
     });
     clearTutoringKey(scope);
     lastFollowUp.value = { content, intent: chosenIntent };
