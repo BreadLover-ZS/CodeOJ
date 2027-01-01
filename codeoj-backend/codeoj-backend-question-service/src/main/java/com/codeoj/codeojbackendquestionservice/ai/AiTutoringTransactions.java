@@ -3,6 +3,7 @@ package com.codeoj.codeojbackendquestionservice.ai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,12 +21,20 @@ public class AiTutoringTransactions {
     private final AiRepository repository;
     private final AiProperties properties;
     private final boolean reliableJudgeEnabled;
+    private final AiAvailabilityProbe availabilityProbe;
 
+    public AiTutoringTransactions(AiRepository repository, AiProperties properties, boolean reliableJudgeEnabled) {
+        this(repository, properties, reliableJudgeEnabled, null);
+    }
+
+    @Autowired
     public AiTutoringTransactions(AiRepository repository, AiProperties properties,
-                                  @Value("${codeoj.reliable-judge.enabled:false}") boolean reliableJudgeEnabled) {
+                                  @Value("${codeoj.reliable-judge.enabled:false}") boolean reliableJudgeEnabled,
+                                  AiAvailabilityProbe availabilityProbe) {
         this.repository = repository;
         this.properties = properties;
         this.reliableJudgeEnabled = reliableJudgeEnabled;
+        this.availabilityProbe = availabilityProbe;
     }
 
     public static class Outcome {
@@ -56,6 +65,12 @@ public class AiTutoringTransactions {
         }
     }
 
+    private void requireServiceAvailable() {
+        if (availabilityProbe != null && !availabilityProbe.isAvailable()) {
+            throw AiApiException.unavailable();
+        }
+    }
+
     private void checkRateAndBacklog(long userId, LocalDateTime now) {
         if (repository.countUserTasksSince(userId, now.minusHours(1)) >= properties.getUserRateLimitPerHour()) {
             throw new AiApiException(429, "AI_RATE_LIMITED", "请求过于频繁，请稍后重试");
@@ -79,6 +94,7 @@ public class AiTutoringTransactions {
             return outcome(200, taskSummary(prior, priorSession));
         }
         requireEnabled();
+        requireServiceAvailable();
 
         AiRecords.Session session = repository.findSessionBySubmission(userId, submissionId, true);
         LocalDateTime now = repository.now();
@@ -176,6 +192,7 @@ public class AiTutoringTransactions {
             return outcome(200, taskSummary(prior, priorSession));
         }
         requireEnabled();
+        requireServiceAvailable();
         AiRecords.Session session = repository.findSession(sessionId, true);
         if (session == null || session.getUserId() != userId) { throw AiApiException.notFound(); }
         if (session.getVersion() != expectedSessionVersion) {

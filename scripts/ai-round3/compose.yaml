@@ -1,0 +1,184 @@
+# CodeOJ AI 第三轮独立联调栈（Windows + Docker Desktop Linux 容器）
+# 由 scripts/ai-round3/start.ps1 使用独立 compose 项目名启动；所有凭据由脚本随机生成后通过环境变量注入。
+services:
+  mysql:
+    image: mysql:8
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+      MYSQL_DATABASE: codeoj
+      MYSQL_USER: codeoj_ai
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u codeoj_ai -e 'SELECT 1'"]
+      interval: 4s
+      timeout: 5s
+      retries: 40
+
+  redis:
+    image: redis:6
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${REDIS_PORT}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+
+  mq:
+    image: rabbitmq:3.12.6-management
+    environment:
+      RABBITMQ_DEFAULT_USER: codeoj_ai
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT}:15672"
+    volumes:
+      - mq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  nacos:
+    image: nacos/nacos-server:v2.2.0-slim
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+      PREFER_HOST_MODE: hostname
+      TZ: Asia/Shanghai
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+    ports:
+      - "127.0.0.1:${NACOS_PORT}:8848"
+    volumes:
+      - nacos-data:/home/nacos/data
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.0
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "127.0.0.1:${QDRANT_PORT}:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  sandbox:
+    image: codeoj-ai-codesandbox:isolated
+    environment:
+      CODESANDBOX_MODE: isolated
+      CODESANDBOX_ISOLATION_IMAGE: ${ISOLATION_IMAGE:?}
+      CODESANDBOX_DOCKER_BINARY: /usr/local/bin/docker
+      CODESANDBOX_DOCKER_ENDPOINT: unix:///var/run/docker.sock
+      CODESANDBOX_STATE_DIRECTORY: /app/sandbox-state
+      CODESANDBOX_REMOTE_AUTH_SECRET: ${SANDBOX_AUTH_SECRET:?}
+      CODESANDBOX_MAX_CONCURRENT: "2"
+      JAVA_TOOL_OPTIONS: "-Xms96m -Xmx384m"
+      NACOS_ADDR: nacos:8848
+      SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: nacos:8848
+    ports:
+      - "127.0.0.1:${SANDBOX_PORT}:8090"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-state:/app/sandbox-state
+    depends_on:
+      - nacos
+
+  user:
+    image: codeoj-ai-user:local
+    environment: &common
+      JAVA_TOOL_OPTIONS: "-Xms96m -Xmx384m"
+      DB_URL: jdbc:mysql://mysql:3306/codeoj?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/codeoj?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8&useUnicode=true
+      MYSQL_USERNAME: codeoj_ai
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      SPRING_DATASOURCE_USERNAME: codeoj_ai
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: "6379"
+      SPRING_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      RABBITMQ_HOST: mq
+      RABBITMQ_USERNAME: codeoj_ai
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      SPRING_RABBITMQ_HOST: mq
+      SPRING_RABBITMQ_PORT: "5672"
+      SPRING_RABBITMQ_USERNAME: codeoj_ai
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      NACOS_ADDR: nacos:8848
+      SPRING_CLOUD_NACOS_DISCOVERY_SERVER_ADDR: nacos:8848
+      INNER_AUTH_SECRET: ${INNER_AUTH_SECRET:?}
+    ports:
+      - "127.0.0.1:${USER_PORT}:8102"
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mq: {condition: service_healthy}
+      nacos: {condition: service_started}
+
+  question:
+    image: codeoj-ai-question:local
+    environment:
+      <<: *common
+      AI_INNER_AUTH_SECRET: ${AI_INNER_AUTH_SECRET:?}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-}
+      RELIABLE_JUDGE_ENABLED: "true"
+      AI_TUTORING_ENABLED: ${AI_TUTORING_ENABLED:-true}
+      ASYNC_REGISTRATION_ENABLED: "false"
+      SCOREBOARD_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${QUESTION_PORT}:8103"
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mq: {condition: service_healthy}
+      nacos: {condition: service_started}
+
+  judge:
+    image: codeoj-ai-judge:local
+    environment:
+      <<: *common
+      RELIABLE_JUDGE_ENABLED: "true"
+      CODESANDBOX_REMOTE_URL: http://sandbox:8090/executeCode
+      CODESANDBOX_REMOTE_AUTH_SECRET: ${SANDBOX_AUTH_SECRET:?}
+    ports:
+      - "127.0.0.1:${JUDGE_PORT}:8104"
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      mq: {condition: service_healthy}
+      nacos: {condition: service_started}
+      sandbox: {condition: service_started}
+
+  gateway:
+    image: codeoj-ai-gateway:local
+    environment:
+      <<: *common
+      CORS_ALLOWED_ORIGINS: http://localhost:${FRONTEND_PORT},http://127.0.0.1:${FRONTEND_PORT}
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT}:8101"
+    depends_on:
+      nacos: {condition: service_started}
+      user: {condition: service_started}
+      question: {condition: service_started}
+      judge: {condition: service_started}
+
+volumes:
+  mysql-data:
+  redis-data:
+  mq-data:
+  nacos-data:
+  qdrant-data:
+  sandbox-state:

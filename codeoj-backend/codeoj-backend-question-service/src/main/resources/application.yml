@@ -84,6 +84,8 @@ codeoj:
   ai-inner-auth-secret: ${AI_INNER_AUTH_SECRET:}
   ai:
     tutoring-enabled: ${AI_TUTORING_ENABLED:false}
+    service-url: ${AI_SERVICE_URL:}
+    service-probe-timeout-ms: ${AI_SERVICE_PROBE_TIMEOUT_MS:1200}
     max-attempts: ${AI_MAX_ATTEMPTS:3}
     max-dispatches: ${AI_MAX_DISPATCHES:5}
     queued-timeout-seconds: ${AI_QUEUED_TIMEOUT_SECONDS:30}

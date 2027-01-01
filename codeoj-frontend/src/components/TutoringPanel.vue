@@ -204,9 +204,13 @@ const lastFollowUp = ref<{
 /** 7.4：刷新后从失败的 USER 消息恢复原始内容与意图，不依赖内存 */
 const failedUserMessage = computed<TutoringMessage | null>(() => {
   const items = session.value?.messages.items ?? [];
+  // 只有“当前最后一轮用户消息”失败时才提示重试；历史失败消息保留在记录中，但不覆盖后续成功结果。
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
-    if (item.role === "USER" && item.taskStatus === "FAILED") return item;
+    if (item.role === "USER") {
+      return item.taskStatus === "FAILED" ? item : null;
+    }
+    if (item.role === "ASSISTANT") return null;
   }
   return null;
 });

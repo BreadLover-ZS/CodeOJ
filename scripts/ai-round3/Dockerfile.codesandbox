@@ -1,0 +1,7 @@
+FROM eclipse-temurin:8-jdk
+COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
+ARG JAR_FILE
+COPY ${JAR_FILE} /app/app.jar
+WORKDIR /app
+EXPOSE 8090
+ENTRYPOINT ["java","-jar","/app/app.jar"]

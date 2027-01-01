@@ -1,0 +1,6 @@
+FROM eclipse-temurin:8-jdk
+ARG JAR_FILE
+COPY ${JAR_FILE} /app/app.jar
+WORKDIR /app
+EXPOSE 8101 8102 8103 8104 8090
+ENTRYPOINT ["java","-jar","/app/app.jar"]
