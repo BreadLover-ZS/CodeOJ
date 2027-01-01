@@ -5,11 +5,19 @@ $stateFile = Join-Path $RunDir 'state.json'
 $credFile = Join-Path $RunDir 'credentials.json'
 if (-not (Test-Path -LiteralPath $stateFile)) { throw "未找到 state.json: $RunDir" }
 $state = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
-foreach ($pidName in 'frontendPid', 'aiPid', 'mockPid') {
+foreach ($pidName in 'frontendPid', 'aiPid', 'mockPid', 'proxyPid') {
   $procId = $state.$pidName
   if ($procId) {
+    & taskkill /PID ([int]$procId) /T /F *> $null
     try { Stop-Process -Id ([int]$procId) -Force -ErrorAction Stop } catch {}
   }
+}
+# npx/Windows 包装进程退出后可能留下同端口的 node 子进程；仅按本轮 state 端口精确清理
+if ($state.frontendPort) {
+  $frontPort = [int]$state.frontendPort
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match 'vue-cli-service' -and $_.CommandLine -match "--port\s+$frontPort(\s|$)" } |
+    ForEach-Object { & taskkill /PID $_.ProcessId /T /F *> $null }
 }
 if ($state.project -notlike 'codeoj-ai-r3-*') { throw "拒绝清理非本轮项目: $($state.project)" }
 # docker compose 解析 compose.yaml 需要完整环境变量；从本地凭据/状态重建，避免遗漏 :? 校验或误清其他项目

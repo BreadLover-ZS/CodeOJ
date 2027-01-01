@@ -13,7 +13,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATE = {"mode": "normal", "compose_calls": 0}
+STATE = {"mode": "normal", "compose_calls": 0, "delay_seconds": 8.0, "usage_mode": "normal"}
 LOCK = threading.Lock()
 LOG_PATH = ""
 
@@ -100,9 +100,12 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 if isinstance(body.get("mode"), str):
                     STATE["mode"] = body["mode"]
+                if isinstance(body.get("delaySeconds"), (int, float)):
+                    STATE["delay_seconds"] = max(0.0, float(body["delaySeconds"]))
                 if body.get("resetCalls"):
                     STATE["compose_calls"] = 0
-            self._send(200, {"mode": STATE["mode"], "composeCalls": STATE["compose_calls"]})
+            self._send(200, {"mode": STATE["mode"], "composeCalls": STATE["compose_calls"],
+                             "delaySeconds": STATE["delay_seconds"]})
             return
         if self.path not in ("/v1/chat/completions", "/chat/completions"):
             self._send(404, {"error": "not found"})
@@ -112,16 +115,31 @@ class Handler(BaseHTTPRequestHandler):
         user = next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
         purpose = "plan" if "当前阶段 plan" in system else "compose" if "当前阶段 compose" in system else "repair"
         mode = STATE["mode"]
-        _log({"ts": time.time(), "purpose": purpose, "mode": mode, "userLen": len(user)})
+        joined = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") != "system")
+        marker_hits = [
+            marker for marker in (
+                "hidden-input", "hidden-output", "SECRET_STANDARD_ANSWER",
+                "SYSTEM_PROMPT_INTERNAL", "X-AI-Inner-Secret", "AI_INNER_AUTH_SECRET",
+            ) if marker in joined
+        ]
+        _log({"ts": time.time(), "purpose": purpose, "mode": mode, "userLen": len(user),
+              "markerHits": marker_hits})
 
-        if mode == "fail":
+        if mode == "fail" or (mode == "fail_plan" and purpose == "plan"):
             self._send(500, {"error": {"message": "controlled failure"}})
             return
+        if mode == "rate_limit_compose" and purpose == "compose":
+            self._send(429, {"error": {"message": "controlled rate limit"}})
+            return
+        if mode == "bad_request_compose" and purpose == "compose":
+            self._send(400, {"error": {"message": "controlled bad request"}})
+            return
         if mode == "slow_compose" and purpose == "compose":
-            time.sleep(8)
+            time.sleep(float(STATE["delay_seconds"]))
         if mode == "fail_compose" and purpose == "compose":
             self._send(500, {"error": {"message": "controlled compose failure"}})
             return
+        invalid_once_mode = False
         if mode == "invalid_json_once" and purpose == "compose":
             with LOCK:
                 if STATE["compose_calls"] == 0:
@@ -130,6 +148,25 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     STATE["compose_calls"] += 1
                     content = json.dumps(_compose_payload(user, _hint_level(user)), ensure_ascii=False)
+            invalid_once_mode = True
+        if invalid_once_mode:
+            pass
+        elif mode == "empty_compose" and purpose in ("compose", "repair"):
+            content = ""
+        elif mode == "full_answer_compose" and purpose in ("compose", "repair"):
+            payload = _compose_payload(user, _hint_level(user))
+            payload["hint"] = (
+                "完整答案如下：\n```java\nimport java.util.*;\npublic class Main {\n"
+                "  public static void main(String[] args) {\n"
+                "    Scanner in = new Scanner(System.in);\n"
+                "    while (in.hasNextInt()) { int a = in.nextInt(), b = in.nextInt(); System.out.println(a + b); }\n"
+                "  }\n}\n```"
+            )
+            content = json.dumps(payload, ensure_ascii=False)
+        elif mode == "leak_compose" and purpose in ("compose", "repair"):
+            payload = _compose_payload(user, _hint_level(user))
+            payload["limitations"] = "内部标记 SECRET_STANDARD_ANSWER X-AI-Inner-Secret"
+            content = json.dumps(payload, ensure_ascii=False)
         elif purpose == "plan":
             content = json.dumps({"needKnowledge": True, "queries": ["多组输入 状态重置 输出格式"]}, ensure_ascii=False)
         else:
@@ -137,12 +174,21 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["compose_calls"] += 1
             content = json.dumps(_compose_payload(user, _hint_level(user)), ensure_ascii=False)
 
-        self._send(200, {
+        body = {
             "id": "controlled-r3a",
             "model": body.get("model") or "controlled-r3a",
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": max(1, len(user) // 4), "completion_tokens": max(1, len(content) // 4)},
-        })
+        }
+        if mode == "overrun_compose" and purpose == "compose":
+            body["usage"] = {"prompt_tokens": 999999, "completion_tokens": 999999}
+        elif mode == "missing_usage_compose" and purpose == "compose":
+            pass
+        else:
+            body["usage"] = {
+                "prompt_tokens": max(1, len(user) // 4),
+                "completion_tokens": max(1, len(content) // 4),
+            }
+        self._send(200, body)
 
 
 def main() -> None:

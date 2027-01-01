@@ -1,6 +1,15 @@
 # 当前项目状态
 
-更新：2026-10-25。最近一次完整本机验收的源码基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`；验收材料归档提交为 `bbfd4af169a70cc180d583249deeacc25e0bc00d`。此后发生了下述报名修复；不能把旧版本的完整本机验收直接当成本轮源码的全栈结果。
+更新：2027-01-01。最近完成的是 Windows 第四轮（任务书 `docs/ai/Windows-AI执行任务书.md`）独立栈验证；业务源码基线仍为 `71030dd`，本轮仅补测试脚本、评测工具、前端换行配置与文档，未改变业务代码。2026-10-25 的完整本机验收基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`，不能把旧版本的完整本机验收直接当成本轮源码的全栈结果。
+
+## 2027-01-01 Windows 第四轮（G3/G4/G5 收尾）
+
+- 独立测试栈 `codeoj-ai-r3-20270101191053`：G1 11/11 通过；G3 受控故障/安全/性能 F1 5/5、F2 3/3、F3 8/8、F4 7/7（真实 Qdrant + 真实 Embedding `qwen3.7-text-embedding-flash`）、S1 7/7、P1 2/2 全部通过；清理前已导出脱敏快照并完成独立栈、卷、网络清理。
+- 浏览器轮询 5/5：2s→5s 退避；短任务终态后 9 秒无新请求；长任务 129 次请求、约 598.7 秒跨度，在 10 分钟上限显示“任务超时，请刷新或重新发起”并停止请求。
+- G4 三组执行器/汇总/盲评导出交付，受控自测 12 样本×3 组（`controlled-r3a` + 真实 Qdrant/Embedding `v1`）8/8 通过；样本仍全部 `PENDING_HUMAN_REVIEW`，`formal=false`，不作为正式质量门禁；盲评表 36 行且隐藏组别、模型与降级/引用字段。
+- Windows 标准 `npm run build` 通过（140.3 秒，Hash `679f8668f245b32c`）：新增 `codeoj-frontend/.prettierrc`、`.gitattributes` 并统一生成文件 LF；未修改全局 Git 配置。
+- 回归：Python 测试 80 passed；Java 除 codesandbox 外 225 tests 通过（55 skipped）；`codeoj-backend-codesandbox` 在 Windows 本机 27 failures / 9 errors（原生执行器 IO 与符号链接特权，保留反例），是当前 Windows 全后端测试的已知阻塞项。
+- 本轮未推送、未打标签、未发布；私有证据保留在 `outputs/local/round3/20270101-191053/`，未提交凭据、原始模型输出或用户代码。
 
 ## 2026-10-25 后续修复与复查
 

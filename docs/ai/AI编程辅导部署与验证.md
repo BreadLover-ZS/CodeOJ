@@ -147,3 +147,14 @@
 | 离线检索冒烟 | 32 条查询全部执行，0 条降级；报告可复现 |
 | 既有故障注入模拟 | 预算/指标 3 场景、索引/撤销/评测 5 场景全部通过 |
 | Java / 前端 | 本轮未修改，沿用上一轮通过结果 |
+
+## 九、Windows 第四轮（任务书执行）补充
+
+本轮在 Windows 独立栈完成 G3/G4/G5 工具化收尾，业务代码未改，主要新增/修复：
+
+- 测试侧：`scripts/ai-round3/` 新增 `export_evidence.py`、`fault_proxy.py`、`g3_common.py`、`g3_faults.py`、`g3_rag_faults.py`、`g3_security.py`、`g3_perf.py`；`mock_model.py` 扩展故障/延迟/泄露/整段答案模式，并修复 `invalid_json_once` 曾落入正常分支的问题。
+- 评测侧：`codeoj-ai-service/evaluation/` 新增 `eval_compare.py`、`summarize_eval.py`、`export_blind_review.py`，README 补充正式与受控自测命令。工具真实接入 Qdrant/Embedding，默认拒绝未审核样本；受控自测显式 `--allow-pending` 并标记 `formal=false`。
+- 前端构建：新增 `codeoj-frontend/.prettierrc`（`endOfLine: auto`）与 `codeoj-frontend/.gitattributes`（`* text=auto eol=lf`），统一生成文件 LF；标准 `npm run build` 通过，未改全局 Git 配置、未禁用 ESLint。
+- 清理：`cleanup.ps1` 增加 `proxyPid` 与前端端口的 npx 子进程树清理。
+
+验证结果（独立栈 `20270101-191053`，HEAD `71030dd` + 本轮改动）：G1 11/11；F1 5/5、F2 3/3、F3 8/8、F4 7/7（真实 Qdrant/真实 Embedding）、S1 7/7、P1 2/2；浏览器轮询 5/5（含真实 10 分钟上限与告警）；G4 受控自测 8/8（非正式门禁）。P1 判题隔离 24 样本 100% 正确，P95 由 9010.3ms 降至 8610.7ms（-4.44%，≤5% 要求）；受控辅导 P95 10.45s，真实模型批量 P95 标记未测。Python 80 passed；Java 除 codesandbox 外 225 tests 通过/55 skipped；`codeoj-backend-codesandbox` 在本机 Windows 出现 27 failures/9 errors（原生执行器 IO、符号链接特权），未修复，正式门禁前需在具备权限/Linux 原生环境复核。详细逐项证据与清理结果见[Windows 第四轮执行报告](Windows第四轮执行报告-2027-01-01.md)。
