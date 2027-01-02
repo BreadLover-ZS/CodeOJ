@@ -29,6 +29,22 @@ CodeOJ 基于课程基础版本继续开发，使用 Java 8、Spring Cloud 和 V
 
 真实 Chrome 验证的额外依赖、私有演示账号、输出地址及失败清理方式见[启动说明](docs/contest/local-startup.md)。单次启动 smoke 不替代整套 JV；完整复验见[交接文档](docs/contest/handoff.md)。
 
+## AI 编程辅导（Windows 独立验证）
+
+AI 编程辅导服务、评审工具和 Windows 独立验证脚本已完成第六轮验收。部署配置、上线顺序、真实模型/Embedding 配置边界和可复制命令见[AI 编程辅导部署与验证说明](docs/ai/AI编程辅导部署与验证.md)；本轮结果与缺口见[Windows 第六轮执行报告](docs/ai/Windows第六轮执行报告-2027-01-02.md)。
+
+```powershell
+$repo = 'E:\gitStore\CodeOJ'
+$ts = Get-Date -Format 'yyyyMMdd-HHmmss'
+$runDir = Join-Path $repo "outputs\local\round3\$ts"
+& "$repo\scripts\ai-round3\start.ps1" -Timestamp $ts
+& "$repo\scripts\ai-round3\check.ps1" -RunDir $runDir
+# 验证完成后仅清理本轮创建的独立资源
+& "$repo\scripts\ai-round3\cleanup.ps1" -RunDir $runDir
+```
+
+人工评审材料只保存在本机 `outputs/local/round6/20270102-180118/review-package/`，操作流程见[人工评审操作指南](docs/ai/人工评审操作指南.md)；数据集仍为 `PENDING_HUMAN_REVIEW`，未完成真实评审员双评与仲裁前不得作为正式发布门禁。
+
 ## 当前业务链
 
 ```text

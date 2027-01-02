@@ -160,3 +160,64 @@
 验证结果（独立栈 `20270101-191053`，HEAD `71030dd` + 本轮改动）：G1 11/11；F1 5/5、F2 3/3、F3 8/8、F4 7/7（真实 Qdrant/真实 Embedding）、S1 7/7、P1 2/2；浏览器轮询 5/5（含真实 10 分钟上限与告警）；G4 受控自测 8/8（非正式门禁）。P1 判题隔离 24 样本 100% 正确，P95 由 9010.3ms 降至 8610.7ms（-4.44%，≤5% 要求）；受控辅导 P95 10.45s，真实模型批量 P95 标记未测。Python 80 passed；Java 除 codesandbox 外 225 tests 通过/55 skipped；`codeoj-backend-codesandbox` 在本机 Windows 出现 27 failures/9 errors（原生执行器 IO、符号链接特权），未修复，正式门禁前需在具备权限/Linux 原生环境复核。详细逐项证据与清理结果见[Windows 第四轮执行报告](Windows第四轮执行报告-2027-01-01.md)。
 
 后续收尾（2027-01-01 第五轮，非正式）：修复 Windows codesandbox（模块 44 tests，0 failures，0 errors，3 skipped）与沙箱瞬态 `ISOLATION_STAGE_DEADLINE`（独立隔离沙箱短时限复验 6 次 AC 全 `EXECUTED`、2 次死循环全 `TLE`）；真实 `deepseek-flash` 60 样本×3 组非正式实测完成（full 非模板成功率与 Schema 100%、P95 8803.1ms、三组可测成本约 0.617607 元）；真实检索 Recall@5=0.8988。样本/检索集仍 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`，人工双评与正式门禁仍待真实评审员。详见[Windows 第五轮阻塞点收尾报告](Windows第五轮阻塞点收尾报告-2027-01-01.md)。
+
+## 十、Windows 第六轮（任务书执行）部署、复跑与结果
+
+本轮在 Windows 独立环境完成 RAG 降级修复、人工评审材料、真实模型评测、全栈故障/安全/性能/沙箱/赛事验证与清洁部署。完整结论、缺口和证据索引见[Windows 第六轮执行报告](Windows第六轮执行报告-2027-01-02.md)。
+
+### 10.1 前置与配置边界
+
+- 需要 Docker Desktop（Linux 容器，提供 8 GiB+ 可用内存）、Java 8、Maven、Node/npm、Python 3.11+ 以及已创建的 `codeoj-ai-service/.venv`。
+- 真实模型与 Embedding 配置只写在**本机** `codeoj-ai-service/.env`（不提交、不打印）：`MODEL_NAME=deepseek-flash`、`MODEL_BASE_URL=https://api.deepseek.com`、`MODEL_API_KEY=...`、`EMBEDDING_MODEL=qwen3.7-text-embedding-flash` 及阿里云百炼 Embedding 配置；`.env.example` 仅保留占位示例。启动独立栈时脚本用环境变量覆盖模型为受控 `controlled-r3a`，真实 `.env` 只在 `g2_real_chain.py` / `g3_real_perf.py` 中临时注入，不改写 `.env`。
+- `.env`、`outputs/local/`、`credentials.json`、盲评 `blind-key.json` 和模型原始输出均禁止提交或外发。
+
+### 10.2 可复制 Windows PowerShell 命令
+
+```powershell
+$repo = 'E:\gitStore\CodeOJ'
+$ts   = Get-Date -Format 'yyyyMMdd-HHmmss'
+$runDir = Join-Path $repo "outputs\local\round3\$ts"
+$py = Join-Path $repo 'codeoj-ai-service\.venv\Scripts\python.exe'
+
+# 启动独立栈（首次或镜像更新后：脚本按需构建本地镜像）
+& "$repo\scripts\ai-round3\start.ps1" -Timestamp $ts
+& "$repo\scripts\ai-round3\check.ps1" -RunDir $runDir
+& $py "$repo\scripts\ai-round3\g1_check.py" $runDir
+
+# 受控故障/安全/性能/沙箱短时限
+& $py "$repo\scripts\ai-round3\g3_faults.py" $runDir f1 f2 f3
+& $py "$repo\scripts\ai-round3\g3_rag_faults.py" $runDir
+& $py "$repo\scripts\ai-round3\g3_security.py" $runDir
+& $py "$repo\scripts\ai-round3\g3_perf.py" $runDir
+& $py "$repo\scripts\ai-round3\r6_sandbox_check.py" $runDir
+
+# 真实模型冒烟 + 真实模型端到端性能/判题隔离（使用 .env，产物 formal=false）
+& $py "$repo\scripts\ai-round3\g2_real_chain.py" $runDir
+& $py "$repo\scripts\ai-round3\g3_real_perf.py" $runDir
+
+# 关闭 AI 开关验证（只临时重建 question 容器，不改 compose.yaml/.env）
+& $py "$repo\scripts\ai-round3\recompose_question.py" $runDir AI_TUTORING_ENABLED=false AI_USER_RATE_LIMIT_PER_HOUR=100
+& $py "$repo\scripts\ai-round3\r3a10_toggle_check.py" $runDir
+
+# 赛事全链路（临时开启异步报名与榜单开关）
+& $py "$repo\scripts\ai-round3\recompose_question.py" $runDir ASYNC_REGISTRATION_ENABLED=true SCOREBOARD_ENABLED=true AI_USER_RATE_LIMIT_PER_HOUR=100
+& $py "$repo\scripts\ai-round3\r6_contest_check.py" $runDir
+
+# 清理本轮独立栈（只清理 state.json 对应项目与进程）
+& "$repo\scripts\ai-round3\cleanup.ps1" -RunDir $runDir
+```
+
+### 10.3 第六轮实测摘要
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 Maven 全量 | 278 tests，0 failures/errors，58 skipped（55 Redis + 3 codesandbox）；真实 Redis 补测 54/55，通过 1 条合成循环在 Windows Redis 5 超时 |
+| Python / Ruff / 前端 | Python 89 passed；Ruff 通过；Windows `npm run build` 通过 |
+| 真实浏览器链路 | 登录 → WA `2139331841484066817` → 辅导 → 追问 → 修改后 AC `2139332102277500930`；刷新与历史持久化通过 |
+| 受控全栈故障/安全/性能 | G1 11/11；F1 5/5、F2 3/3、F3 8/8、F4 7/7、S1 7/7、受控 P1 2/2 |
+| 真实模型性能 | 20 样本并发 2 成功 20/20、失败率 0%、P95 22874.30ms（≤90s），模板/检索降级 0 |
+| 判题隔离 | 24 样本并发 2 两组均 100% AC；正常 P95 10595.52ms vs 全故障 7781.32ms（增幅 -26.56%，≤5%） |
+| 赛事全链路 | 3 账号并发抢 2 名额无超卖；幂等重放 202、不同 key 409；并发提交 AC；FINALIZING→对账→重建→FINAL 冻结；重复 finish 拒绝 |
+| 开关与清洁部署 | `AI_TUTORING_ENABLED=false` 新任务/追问 503、重放 200、判题正常；空白独立栈启动检查通过；`cleanup.ps1` 清理后无容器/卷/网络/端口残留 |
+
+已知限制：Windows Redis 5 单条高频合成循环超时、3 条 codesandbox skipped、Docker Desktop 偶发隔离容器 `create TIMEOUT` 后可能残留 Created 容器/卷需人工清理（本轮已手工清理并重启 Docker Desktop 恢复，未修改 Java 清理实现）。数据集与检索问题仍为 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`；人工评审入口见[人工评审操作指南](人工评审操作指南.md)。

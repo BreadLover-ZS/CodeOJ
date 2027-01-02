@@ -22,7 +22,7 @@ public class RedisRegistrationLedger {
         String p="contest:registration:{"+contest+"}:";return Arrays.asList(p+"meta",p+"stock",p+"users",p+"ledger",p+"pending");
     }
     public static long epoch(LocalDateTime time) { return time.toInstant(ZoneOffset.UTC).toEpochMilli(); }
-    public static long micros(LocalDateTime time) { return Math.addExact(Math.multiplyExact(time.toEpochSecond(ZoneOffset.UTC),1000000),time.getNano()/1000); }
+    public static long micros(LocalDateTime time) { return Math.addExact(Math.multiplyExact(time.toEpochSecond(ZoneOffset.UTC),1000000L),time.getNano()/1000); }
     JSONObject call(long contest,String... args) {
         String result=redis.execute(script,keys(contest),(Object[])args);
         if(result==null) { throw new IllegalStateException("REDIS_RESULT_UNKNOWN"); }

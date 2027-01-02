@@ -25,6 +25,8 @@ def main() -> None:
     state = json.loads((run / "state.json").read_text(encoding="utf-8"))
     seed = json.loads((run / "seed.json").read_text(encoding="utf-8"))
     g1 = json.loads((run / "g1-evidence.json").read_text(encoding="utf-8"))
+    target_file = run / "r3a10-target.json"
+    ids = json.loads(target_file.read_text(encoding="utf-8")) if target_file.exists() else g1["ids"]
     gw = state["gatewayUrl"].rstrip("/")
     c = httpx.Client(base_url=gw, timeout=30)
 
@@ -60,12 +62,12 @@ def main() -> None:
 
     # 幂等重放：开关关闭时仍返回原任务 200
     r_replay = c.post("/api/question/ai/tutoring/tasks",
-                      json={"submissionId": str(g1["ids"]["waSubmissionId"]), "requestKey": g1["ids"]["firstRequestKey"]})
+                      json={"submissionId": str(ids["waSubmissionId"]), "requestKey": ids["firstRequestKey"]})
     replay_body = r_replay.json()
 
     # 已有会话追问同样 503
-    sess = c.get(f"/api/question/ai/tutoring/sessions/{g1['ids']['sessionId']}").json()
-    r_follow = c.post(f"/api/question/ai/tutoring/sessions/{g1['ids']['sessionId']}/messages",
+    sess = c.get(f"/api/question/ai/tutoring/sessions/{ids['sessionId']}").json()
+    r_follow = c.post(f"/api/question/ai/tutoring/sessions/{ids['sessionId']}/messages",
                       json={"content": "开关关闭时追问", "intent": "EXPLAIN", "requestKey": uuid.uuid4().hex,
                             "expectedSessionVersion": int(sess["version"])})
     follow_body = r_follow.json()
@@ -85,12 +87,12 @@ def main() -> None:
     ok = ((wa.get("judgeInfo") or {}).get("verdict") == "WA"
           and (ac.get("judgeInfo") or {}).get("verdict") == "AC"
           and r_new.status_code == 503 and new_body.get("errorCode") == "AI_DISABLED"
-          and r_replay.status_code == 200 and replay_body.get("taskId") == g1["ids"]["taskId"]
+          and r_replay.status_code == 200 and replay_body.get("taskId") == ids["taskId"]
           and r_follow.status_code == 503 and follow_body.get("errorCode") == "AI_DISABLED")
     evidence["ok"] = bool(ok)
     (run / "r3a10-toggle-evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"ok": ok, "create": [r_new.status_code, new_body.get("errorCode")],
-                      "replay": [r_replay.status_code, replay_body.get("taskId") == g1["ids"]["taskId"]],
+                      "replay": [r_replay.status_code, replay_body.get("taskId") == ids["taskId"]],
                       "followUp": [r_follow.status_code, follow_body.get("errorCode")],
                       "wa": (wa.get("judgeInfo") or {}).get("verdict"), "ac": (ac.get("judgeInfo") or {}).get("verdict")},
                      ensure_ascii=False))

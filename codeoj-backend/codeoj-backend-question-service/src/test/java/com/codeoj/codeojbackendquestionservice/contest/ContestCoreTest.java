@@ -221,6 +221,10 @@ class ContestCoreTest {
             Callable<Long> call=()->{start.await();return submit(id);};Future<Long> a=pool.submit(call),b=pool.submit(call);start.countDown();assertEquals(a.get(10,TimeUnit.SECONDS),b.get(10,TimeUnit.SECONDS));assertEquals(1,count("question_submit"));assertEquals(1,count("reliable_outbox"));
         } finally { pool.shutdownNow(); }
     }
+    @Test void registrationLedgerMicrosUsesJava8CompatibleArithmetic() {
+        LocalDateTime t=LocalDateTime.ofInstant(Instant.ofEpochSecond(1700000000L,123456789L),ZoneOffset.UTC);
+        assertEquals(1700000000123456L,RedisRegistrationLedger.micros(t));
+    }
     @Test void httpContractReturns201202And403409WithoutLeakingDatabaseErrors() throws Exception {
         UserFeignClient users=mock(UserFeignClient.class);User user=new User();user.setId(10L);when(users.getLoginUser(any())).thenReturn(user);
         MockMvc mvc=MockMvcBuilders.standaloneSetup(new ContestController(contests,facade,users)).setControllerAdvice(new ExecutionRpcAdvice(),new SubmissionConflictAdvice()).build();

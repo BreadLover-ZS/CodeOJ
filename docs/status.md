@@ -1,6 +1,16 @@
 # 当前项目状态
 
-更新：2027-01-01。最近完成的是 Windows 第五轮阻塞点收尾（承接第四轮 `docs/ai/Windows第四轮执行报告-2027-01-01.md`）：修复 Windows codesandbox 测试、沙箱瞬态 `PLATFORM_ERROR`，并用真实 `deepseek-flash` 完成 60 样本×3 组非正式评测及真实检索指标。人工双评/仲裁仍无评审员，样本与检索集保持 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`，不能当正式发布门禁。2026-10-25 的完整本机验收基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`，不能把旧版本验收当成本轮结果。
+更新：2027-01-02。最近完成的是 Windows 第六轮（承接 `docs/ai/Windows第六轮执行任务书.md`）：最小修复完整方案组 RAG 粘滞降级并对齐 Worker 查询（真实 PLAN 诊断 43 命中/17 降级，候选 full 组检索降级 15/60=25%，32 条真实检索 Recall@5=0.8988）、补齐人工评审工具与私有评审包、完成三组 60 样本非正式真实模型评测、全栈回归（真实浏览器 WA→辅导→追问→AC、赛事全链路、真实模型 20 样本 P95 22.87s 与判题隔离）、空白独立环境部署与清理，并修复赛事 Redis 账本 Java 8 运行期方法兼容问题。人工双评/仲裁仍无真实评审员，数据集保持 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`，仍是唯一正式发布治理阻塞。2026-10-25 的完整本机验收基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`，不能把旧版本验收当成本轮结果。
+
+## 2027-01-02 Windows 第六轮（任务书执行，非正式）
+
+- RAG 根因与修复：第五轮完整方案组 42/60 降级来自评测固定查询路径与真实 Worker 查询规划不一致，以及 `graph.py` 多查询片段部分无命中/plan 无查询时缺少确定性 fallback。已提为模块级 fallback、任一查询片段命中不降级、模型查询全无命中/解析失败走 fallback 补检且不超预算；未改默认阈值 0.60。修复后固定诊断复现 18/42，真实 PLAN 诊断 43/17（17=CE 知识缺口 10 + MLE 知识缺口 2 + AC 合理无结果 5），32 条真实检索 Recall@5=0.8988、Hit@5=0.9286、无结果误引用 0、降级 0；候选文档仍在 `knowledge/candidates/` 未入活动索引。
+- 候选真实模型评测（`deepseek-flash` + `qwen3.7-text-embedding-flash`，60×3，`formal=false`，`datasetApproval=PENDING_SELF_TEST`）：baseline/tool_agent/full 非模板成功率 96.67% / 90.00% / 98.33%，Schema 96.67% / 90.00% / 98.33%，模板降级 0 / 0 / 1.67%，检索降级 0 / 0 / 25.00%，引用均值 0 / 0 / 0.77，P95 7482.05 / 8481.16 / 16818.51ms，Token 65585 / 78532 / 170180，后验单价合计约 0.794951 元。
+- 全栈回归（独立栈 `20270102-184500`）：`check.ps1` 通过、G1 11/11、F1 5/5、F2 3/3、F3 8/8、F4 7/7、S1 7/7、受控 P1 2/2；真实模型单链成功（约 20.27s）；真实模型端到端 20 样本并发 2 成功率 100%、P95=22874.30ms（≤90s）、模板/检索降级 0、引用均值 1.85；判题隔离 24 样本两组均 100% AC，P95 正常 10595.52ms vs 全故障 7781.32ms（-26.56%，≤5%）。真实浏览器完成 WA→辅导→追问→修改 AC，证据 `browser-flow-evidence.json`。
+- 赛事与开关：修复 `RedisRegistrationLedger.micros()` 的 Java 9+ `Math.multiplyExact(long,int)` 在 Java 8 容器的 `NoSuchMethodError`（改 `1000000L` 并补单测），重建 question 镜像后赛事全链路通过（3 账号并发抢 2 名额无超卖、幂等重放 202、不同 key 409、并发提交 AC、FINALIZING→对账→榜单重建→FINAL 冻结、重复 finish 拒绝）。`AI_TUTORING_ENABLED=false` 验证新任务/追问 503 `AI_DISABLED`、重放 200、判题正常。
+- 构建回归：后端 Maven 278 tests、0 failures/errors、58 skipped（55 Redis 需真实 Redis，已补测 54/55 通过，1 条合成高频循环在 Windows Redis 5 超时；3 codesandbox 跳过原因保留）；Python 89 passed、Ruff 通过；前端 Windows `npm run build` 通过。
+- 人工评审：`review-package/data-review/`（60+32 空表）、`review-package/blind-review/`（三组各 60 匿名，A/B 评分列空白，key/manifest 私有）、工具自测全通过、`docs/ai/人工评审操作指南.md` 已验证；数据集仍 `PENDING_HUMAN_REVIEW`，无评分。
+- 独立栈已用 `cleanup.ps1 -RunDir` 清理（退出码 0，无残留容器/卷/网络/端口，证据目录保留）。详细结果、缺口与可复跑命令见[Windows 第六轮执行报告](ai/Windows第六轮执行报告-2027-01-02.md)。
 
 ## 2027-01-01 Windows 第五轮（阻塞点收尾，非正式）
 
