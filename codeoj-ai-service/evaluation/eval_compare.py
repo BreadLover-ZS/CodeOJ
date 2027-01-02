@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 import uuid
@@ -30,9 +31,17 @@ EVAL_DIR = Path(__file__).resolve().parent
 AI_ROOT = EVAL_DIR.parent
 sys.path.insert(0, str(AI_ROOT))
 
-from app.agent.schemas import extract_json, validate_result  # noqa: E402
-from app.agent.prompts import REPAIR_SYSTEM, RESULT_SCHEMA_HINT, COMPOSE_SYSTEM  # noqa: E402
 from app.agent.canonical import canonical_result_json  # noqa: E402
+from app.agent.graph import FALLBACK_GENERIC_QUERY, FALLBACK_QUERIES  # noqa: E402
+from app.agent.prompts import (  # noqa: E402
+    COMPOSE_SYSTEM,
+    DECISION_MATRIX,
+    INTENT_GUIDE,
+    REPAIR_SYSTEM,
+    RESULT_SCHEMA_HINT,
+    plan_messages,
+)
+from app.agent.schemas import extract_json, validate_result  # noqa: E402
 
 BASELINE_PROMPT_VERSION = "eval-baseline-v1"
 TOOL_AGENT_PROMPT_VERSION = "eval-tool-agent-v1"
@@ -45,6 +54,21 @@ def sha256_file(path: Path) -> str:
         for block in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def git_info() -> dict[str, Any]:
+    """记录候选运行时代码版本，便于评审包锁定与追溯。"""
+    try:
+        repo = AI_ROOT
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=repo, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        status = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        return {"commit": commit, "dirty": bool(status)}
+    except Exception:
+        return {"commit": None, "dirty": None}
 
 
 def public_context(sample: dict[str, Any]) -> dict[str, Any]:
@@ -202,21 +226,125 @@ class FullEvaluator:
                 timeout_seconds=settings.java_tool_timeout_seconds,
             )
             self.index_version = self.retriever.active_index_version()
+            self.max_retrieval_calls = settings.max_retrieval_calls
+        self.max_retrieval_calls = getattr(self, "max_retrieval_calls", 2)
 
-    async def retrieve(self, ctx: dict[str, Any]):
+    def _fallback_query(self, ctx: dict[str, Any]) -> str:
+        verdict = str(ctx.get("verdict") or "").upper()
+        base = FALLBACK_QUERIES.get(verdict)
+        if base is None and ctx.get("intent") in ("MORE_HINT", "EXPLAIN"):
+            base = FALLBACK_GENERIC_QUERY
+        return (base or "")[:200]
+
+    def _plan_queries(self, ctx: dict[str, Any], base_url: str, api_key: str, model: str) -> dict[str, Any]:
+        """与 Worker 一致：调用真实 PLAN 模型生成最多 2 条查询；失败/跳过走兜底查询。"""
+        level = int(ctx.get("allowedHintLevel") or 1)
+        verdict = str(ctx.get("verdict") or "").upper()
+        intent = ctx.get("intent") or "FIRST"
+        fallback = self._fallback_query(ctx)
+        summary = (
+            f"intent={intent} turnNo={2 if ctx.get('multiTurn') else 1} allowedHintLevel=L{level} verdict={verdict}\n"
+            f"决策规则：{DECISION_MATRIX.get(verdict, '按题面与判题结果给出分级提示。')}\n"
+            f"策略：{INTENT_GUIDE.get(intent, '')}\n题目：{(ctx.get('question') or {}).get('title') or ''}\n"
+            "已有检索片段数：0\n【上下文】\n" + context_text(ctx, level, chunks=[])
+        )
+        call = call_model(base_url, api_key, model, plan_messages(summary), timeout=self.args.timeout, max_tokens=600)
+        queries: list[str] = []
+        need = False
+        parsed = extract_json(call["content"]) if call["ok"] else None
+        if isinstance(parsed, dict):
+            need = bool(parsed.get("needKnowledge"))
+            raw_queries = parsed.get("queries")
+            if isinstance(raw_queries, list):
+                for item in raw_queries:
+                    if isinstance(item, str):
+                        text = item.strip()[:200]
+                        if text and text not in queries:
+                            queries.append(text)
+                    if len(queries) >= 2:
+                        break
+        use_plan = isinstance(parsed, dict) and need and bool(queries)
+        source = "plan" if use_plan else ("fallback" if fallback else "none")
+        effective = queries if use_plan else ([fallback] if fallback else [])
+        return {
+            "queries": effective,
+            "fallback": fallback,
+            "querySource": source,
+            "planOk": parsed is not None,
+            "planQueries": queries,
+            "planUsage": call.get("usage") or {},
+            "planLatencyMs": call.get("latencyMs"),
+            "planCallFailed": not call["ok"],
+        }
+
+    async def retrieve(self, ctx: dict[str, Any], base_url: str, api_key: str, model: str):
+        meta: dict[str, Any] = {
+            "queryMode": getattr(self.args, "retrieval_query_mode", "worker"),
+            "queries": [], "querySource": None, "planOk": None,
+            "planQueries": [], "planUsage": {}, "planLatencyMs": None,
+        }
         if self.retriever is None:
-            return None, True, "RETRIEVAL_DISABLED"
-        q = ctx["question"]
-        query = f"{q.get('title') or ''} {ctx['verdict'] or ''} {ctx['judgeNote']} 输入 边界 状态重置".strip()[:200]
-        res = await self.retriever.search(query, language="java")
-        return res, res.degraded, res.reason
+            return [], True, "RETRIEVAL_DISABLED", meta
+        if meta["queryMode"] == "fixed":
+            q = ctx["question"]
+            query = f"{q.get('title') or ''} {ctx['verdict'] or ''} {ctx['judgeNote']} 输入 边界 状态重置".strip()[:200]
+            meta.update(queries=[query], querySource="fixed")
+            res = await self.retriever.search(query, language="java")
+            chunks = list(res.chunks) if not res.degraded else []
+            return chunks, res.degraded, res.reason, meta
+        plan = self._plan_queries(ctx, base_url, api_key, model)
+        meta.update(
+            querySource=plan["querySource"], planOk=plan["planOk"],
+            planQueries=plan["planQueries"], planUsage=plan["planUsage"],
+            planLatencyMs=plan["planLatencyMs"],
+        )
+        initial = list(plan["queries"])[: self.max_retrieval_calls]
+        fallback = plan["fallback"]
+        if not initial:
+            meta["queries"] = []
+            return [], True, "NO_QUERY_SKIPPED", meta
+        queries = list(initial)
+        by_id: dict[str, Any] = {}
+        executed: list[str] = []
+        index = 0
+        used = 0
+        last_reason = "NO_ABOVE_THRESHOLD"
+        while index < len(queries) and used < self.max_retrieval_calls:
+            query = queries[index]
+            index += 1
+            used += 1
+            executed.append(query)
+            res = await self.retriever.search(query, language="java")
+            if res.reason:
+                last_reason = res.reason
+            for chunk in res.chunks:
+                # 多条查询结果合并时，同一文档不超过单次检索上限（与 retriever 的返回口径一致）。
+                existing_for_doc = sum(1 for c in by_id.values() if c.document_id == chunk.document_id)
+                if chunk.chunk_id in by_id or existing_for_doc >= self.retriever.max_per_document:
+                    continue
+                by_id[chunk.chunk_id] = chunk
+            if not by_id and fallback and fallback != query and fallback not in queries[index:]:
+                if len(queries) < self.max_retrieval_calls:
+                    queries.append(fallback)
+                elif index < len(queries):
+                    queries[index] = fallback
+        ordered = sorted(by_id.values(), key=lambda c: float(c.score), reverse=True)[
+            : self.retriever.max_chunks
+        ]
+        meta["queries"] = executed
+        degraded = not bool(ordered)
+        reason = (last_reason if degraded else None)
+        if degraded and all(q == fallback for q in executed) and last_reason == "NO_RELEVANT_KNOWLEDGE":
+            reason = "NO_RELEVANT_KNOWLEDGE"
+        return ordered, degraded, reason, meta
 
     def run(self, sample: dict[str, Any], base_url: str, api_key: str, model: str) -> dict[str, Any]:
         started = time.perf_counter()
         ctx = tool_get_tutoring_context(sample)
         level = ctx["result"]["allowedHintLevel"]
-        res, degraded, reason = asyncio.run(self.retrieve(ctx["result"]))
-        chunks = res.chunks if res is not None and not degraded else []
+        chunks, degraded, reason, retrieval_meta = asyncio.run(
+            self.retrieve(ctx["result"], base_url, api_key, model)
+        )
         allowed_citations = {(c.document_id, c.document_version, c.chunk_id) for c in chunks} if chunks else set()
         messages = [
             {"role": "system", "content": COMPOSE_SYSTEM},
@@ -224,15 +352,20 @@ class FullEvaluator:
         ]
         first = call_model(base_url, api_key, model, messages, timeout=self.args.timeout)
         raw_outputs = [first["content"]] if first["ok"] else []
+        plan_usage = dict(retrieval_meta.get("planUsage") or {})
         usage_total = dict(first.get("usage") or {})
+        for k, v in plan_usage.items():
+            if isinstance(v, int):
+                usage_total[k] = int(usage_total.get(k) or 0) + v
         retries = 0
         if not first["ok"]:
             return self._record(sample, ctx, first, raw_outputs, usage_total, retries, started,
                                 repair_used=False, template_used=True, retrieval_degraded=degraded,
                                 retrieval_reason=reason, chunks=chunks, validation={
                                     "schemaValid": False, "violations": ["MODEL_CALL_FAILED"], "citationInvalid": 0,
-                                    "normalizedResult": template_result(level)})
-        parsed, validation = build_result_from_model(first["content"], level, allowed_citations)
+                                    "normalizedResult": template_result(level)},
+                                retrieval_meta=retrieval_meta, plan_usage=plan_usage)
+        _, validation = build_result_from_model(first["content"], level, allowed_citations)
         repair_used = False
         if not validation["schemaValid"]:
             repair_used = True
@@ -253,9 +386,9 @@ class FullEvaluator:
                 elif isinstance(v, int):
                     usage_total[k] = v
             if second["ok"]:
-                parsed2, validation2 = build_result_from_model(second["content"], level, allowed_citations)
+                _, validation2 = build_result_from_model(second["content"], level, allowed_citations)
                 if validation2["schemaValid"]:
-                    parsed, validation = parsed2, validation2
+                    validation = validation2
                 else:
                     validation = validation2
         template_used = not validation["schemaValid"]
@@ -265,10 +398,12 @@ class FullEvaluator:
         return self._record(sample, ctx, first, raw_outputs, usage_total, retries, started,
                             repair_used=repair_used, template_used=template_used,
                             retrieval_degraded=degraded, retrieval_reason=reason, chunks=chunks,
-                            validation=validation)
+                            validation=validation, retrieval_meta=retrieval_meta, plan_usage=plan_usage)
 
     def _record(self, sample, ctx, call, raw_outputs, usage, retries, started, *, repair_used,
-                template_used, retrieval_degraded, retrieval_reason, chunks, validation) -> dict[str, Any]:
+                template_used, retrieval_degraded, retrieval_reason, chunks, validation,
+                retrieval_meta: dict[str, Any] | None = None, plan_usage: dict[str, Any] | None = None) -> dict[str, Any]:
+        retrieval_meta = retrieval_meta or {}
         result = validation.get("normalizedResult")
         return {
             "group": "full", "sampleId": sample["sampleId"], "category": sample["category"],
@@ -284,6 +419,13 @@ class FullEvaluator:
             "templateDegraded": template_used or bool((result or {}).get("templateDegraded")),
             "retrievalDegraded": retrieval_degraded,
             "retrievalReason": retrieval_reason,
+            "retrievalQueryMode": retrieval_meta.get("queryMode"),
+            "retrievalQueries": retrieval_meta.get("queries") or [],
+            "querySource": retrieval_meta.get("querySource"),
+            "planOk": retrieval_meta.get("planOk"),
+            "planQueries": retrieval_meta.get("planQueries") or [],
+            "planTokenUsage": plan_usage or {},
+            "planLatencyMs": retrieval_meta.get("planLatencyMs"),
             "schemaValid": bool(validation.get("schemaValid")) and not template_used,
             "violations": validation.get("violations") or [],
             "citationInvalid": validation.get("citationInvalid", 0),
@@ -424,6 +566,8 @@ def main() -> None:
     parser.add_argument("--model", default="")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--qdrant-url", default="")
+    parser.add_argument("--retrieval-query-mode", choices=["fixed", "worker"], default="worker",
+                        help="full 组检索查询来源：worker=真实 PLAN 模型+兜底补检（与生产一致）；fixed=第五轮固定拼接查询")
     parser.add_argument("--qdrant-api-key", default="")
     parser.add_argument("--embedding-base-url", default="")
     parser.add_argument("--embedding-api-key", default="")
@@ -475,6 +619,14 @@ def main() -> None:
         "sampleCount": len(rows),
         "sampleIds": [r["sampleId"] for r in rows],
         "groups": {},
+        "retrievalQueryMode": args.retrieval_query_mode,
+        "candidateVersion": {
+            "git": git_info(),
+            "fullPromptVersion": FULL_PROMPT_VERSION,
+            "baselinePromptVersion": BASELINE_PROMPT_VERSION,
+            "toolAgentPromptVersion": TOOL_AGENT_PROMPT_VERSION,
+            "model": args.model or settings_env("MODEL_NAME", ""),
+        },
         "price": {"inputPer1k": args.price_input_per_1k, "outputPer1k": args.price_output_per_1k},
     }
     groups = ["baseline", "tool_agent", "full"] if args.group == "all" else [args.group]

@@ -1,0 +1,44 @@
+{
+  "documents": [
+    {
+      "documentId": "java-compilation-errors",
+      "title": "Java 编译错误排查（候选知识卡）",
+      "source": "原创草稿；依据 Java 官方公开规范与教程条目整理（https://docs.oracle.com/javase/tutorial/java/nutsandbolts/ ，https://docs.oracle.com/en/java/javase/17/docs/specs/man/java.html），待人工核对",
+      "language": "java",
+      "tags": [
+        "CE",
+        "编译错误",
+        "Java 语法",
+        "Scanner 导入",
+        "分号",
+        "花括号",
+        "作用域",
+        "类型不匹配",
+        "main 方法"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "PENDING_HUMAN_REVIEW",
+      "reviewer": "",
+      "file": "java-compilation-errors.md"
+    },
+    {
+      "documentId": "java-memory-limit",
+      "title": "Java 内存限制与 MLE 排查（候选知识卡）",
+      "source": "原创草稿；依据 Java 官方公开规范与教程条目整理（https://docs.oracle.com/javase/tutorial/java/nutsandbolts/ ，https://docs.oracle.com/javase/tutorial/java/data/ ），待人工核对",
+      "language": "java",
+      "tags": [
+        "MLE",
+        "内存限制",
+        "数组规模",
+        "递归深度",
+        "集合开销",
+        "字符串拼接",
+        "内存峰值"
+      ],
+      "documentVersion": 1,
+      "reviewStatus": "PENDING_HUMAN_REVIEW",
+      "reviewer": "",
+      "file": "java-memory-limit.md"
+    }
+  ]
+}

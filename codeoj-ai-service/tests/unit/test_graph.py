@@ -170,6 +170,19 @@ class FakeRetriever:
         return SearchResult(chunks=list(self.chunks), degraded=self.degraded, reason=None)
 
 
+class SequencedRetriever(FakeRetriever):
+    """按查询返回预置片段列表，用于验证多查询合并与无命中补检。"""
+
+    def __init__(self, responses: list[list[RetrievedChunk]]):
+        super().__init__(chunks=[])
+        self.responses = list(responses)
+
+    async def search(self, query, language="java", index_version=None):
+        self.queries.append(query)
+        chunks = self.responses.pop(0) if self.responses else []
+        return SearchResult(chunks=chunks, degraded=not chunks, reason=None if chunks else "NO_ABOVE_THRESHOLD")
+
+
 def make_runner(settings, engine, counter, ledger, model, java, retriever):
     from app.agent.runner import DbRecorder
 
@@ -296,6 +309,77 @@ async def test_plan_model_skip_falls_back_to_retrieval_for_non_ac(settings, harn
     assert state["retrievalDegraded"] is False
     assert state["retrievalRefs"][0]["chunkId"] == CHUNK_ID
     assert [c["purpose"] for c in model.calls] == ["PLAN", "PLAN", "COMPOSE"]
+
+
+@pytest.mark.asyncio
+async def test_partial_query_hit_is_not_marked_retrieval_degraded(settings, harness):
+    citation = {"documentId": "java-tle-complexity", "documentVersion": 2, "chunkId": CHUNK_ID,
+                "title": "Java 时间复杂度"}
+    chunk = RetrievedChunk(
+        chunk_id=CHUNK_ID, document_id="java-tle-complexity", document_version=2,
+        title="Java 时间复杂度", content="分析循环层数与数据规模。",
+        score=0.88, language="java", index_version="v1",
+    )
+    retriever = SequencedRetriever([[], [chunk]])
+    script = [
+        json.dumps({"needKnowledge": True, "queries": ["无命中查询一", "无命中查询二"]}),
+        json.dumps({"needKnowledge": False, "queries": []}),
+        compose_envelope(result_payload(citations=[citation])),
+    ]
+    java = FakeJava(settings)
+    java.tutoring["judge"]["verdict"] = "AC"
+    runner, model, java, retriever = harness(script, java=java, retriever=retriever)
+    outcome = await runner.handle_message(dispatch_message())
+    assert outcome.action == "ack"
+    state = outcome.state
+    assert retriever.queries == ["无命中查询一", "无命中查询二"]
+    assert state["retrievalDegraded"] is False
+    assert state["retrievalRefs"][0]["chunkId"] == CHUNK_ID
+    assert len(java.complete_calls[0]["result"]["citations"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_plan_query_miss_retries_with_fallback_query(settings, harness):
+    citation = {"documentId": "java-multi-case-input", "documentVersion": 2, "chunkId": CHUNK_ID,
+                "title": "Java 多组输入处理"}
+    chunk = RetrievedChunk(
+        chunk_id=CHUNK_ID, document_id="java-multi-case-input", document_version=2,
+        title="Java 多组输入处理", content="多组输入使用 while (in.hasNextInt()) 循环读取。",
+        score=0.91, language="java", index_version="v1",
+    )
+    retriever = SequencedRetriever([[], [chunk]])
+    script = [
+        json.dumps({"needKnowledge": True, "queries": ["具体题面算法词 无命中"]}),
+        json.dumps({"needKnowledge": False, "queries": []}),
+        compose_envelope(result_payload(citations=[citation])),
+    ]
+    runner, model, java, retriever = harness(script, retriever=retriever)
+    outcome = await runner.handle_message(dispatch_message())
+    assert outcome.action == "ack"
+    state = outcome.state
+    assert len(retriever.queries) == 2
+    assert retriever.queries[0] == "具体题面算法词 无命中"
+    assert "状态重置" in retriever.queries[1]
+    assert state["retrievalDegraded"] is False
+    assert state["retrievalRefs"][0]["chunkId"] == CHUNK_ID
+
+
+@pytest.mark.asyncio
+async def test_plan_parse_failure_falls_back_to_retrieval(settings, harness):
+    citation = {"documentId": "java-multi-case-input", "documentVersion": 2, "chunkId": CHUNK_ID,
+                "title": "Java 多组输入处理"}
+    script = [
+        "not-a-json-plan-output",
+        json.dumps({"needKnowledge": False, "queries": []}),
+        compose_envelope(result_payload(citations=[citation])),
+    ]
+    runner, model, java, retriever = harness(script)
+    outcome = await runner.handle_message(dispatch_message())
+    assert outcome.action == "ack"
+    state = outcome.state
+    assert len(retriever.queries) == 1 and "状态重置" in retriever.queries[0]
+    assert state["retrievalDegraded"] is False
+    assert state["retrievalRefs"][0]["chunkId"] == CHUNK_ID
 
 
 @pytest.mark.asyncio

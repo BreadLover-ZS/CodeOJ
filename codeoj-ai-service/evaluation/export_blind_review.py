@@ -9,7 +9,6 @@ import argparse
 import csv
 import json
 import random
-import sys
 from pathlib import Path
 
 GROUPS = ["baseline", "tool_agent", "full"]

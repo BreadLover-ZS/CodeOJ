@@ -123,6 +123,18 @@ def _normalize_summary(value: Any, previous: str | None, max_chars: int) -> str 
     return text
 
 
+# Fallback queries used when the plan model skips retrieval or returns no usable query.
+FALLBACK_QUERIES: dict[str, str] = {
+    "WA": "多组输入 循环 状态重置 输入处理 输出格式 边界",
+    "TLE": "TLE 复杂度 双重循环 死循环 循环推进 时间复杂度",
+    "RE": "数组越界 空指针 除零 栈溢出 运行时错误",
+    "CE": "Java 编译错误 语法 Scanner 导入",
+    "MLE": "内存限制 数组规模 递归深度",
+    "OUTPUT_LIMIT": "输出格式 空格 换行 调试输出 输出超限",
+}
+FALLBACK_GENERIC_QUERY = "循环 状态重置 输入处理 输出格式 边界"
+
+
 def build_template_result(
     *,
     allowed_hint_level: int,
@@ -351,23 +363,14 @@ def build_graph(deps: AgentDeps):
         base = state.get("contextText") or ""
         return summary + "\n【上下文】\n" + base
 
-    _FALLBACK_QUERIES = {
-        "WA": "多组输入 循环 状态重置 输入处理 输出格式 边界",
-        "TLE": "TLE 复杂度 双重循环 死循环 循环推进 时间复杂度",
-        "RE": "数组越界 空指针 除零 栈溢出 运行时错误",
-        "CE": "Java 编译错误 语法 Scanner 导入",
-        "MLE": "内存限制 数组规模 递归深度",
-        "OUTPUT_LIMIT": "输出格式 空格 换行 调试输出 输出超限",
-    }
-
     def fallback_queries(state: TutoringState) -> list[str]:
         """模型跳过检索时的兜底：非 AC 或追问场景按判题结果检索一次，避免无依据提示。"""
         tutoring = state.get("tutoringContext") or {}
         judge = tutoring.get("judge") or {}
         verdict = str(judge.get("verdict") or "").upper()
-        base = _FALLBACK_QUERIES.get(verdict)
+        base = FALLBACK_QUERIES.get(verdict)
         if base is None and (state.get("intent") in ("MORE_HINT", "EXPLAIN") or int(state.get("turnNo") or 1) > 1):
-            base = "循环 状态重置 输入处理 输出格式 边界"
+            base = FALLBACK_GENERIC_QUERY
         return [base] if base else []
 
     async def plan(state: TutoringState) -> dict[str, Any]:
@@ -402,8 +405,15 @@ def build_graph(deps: AgentDeps):
                     if len(queries) >= 2:
                         break
         updates["queries"] = queries
-        if isinstance(parsed, dict) and (not need or not queries) and deps.retriever is not None and int(state.get("retrievalCount", 0)) < settings.max_retrieval_calls:
-            queries = fallback_queries(state)
+        can_retrieve = (
+            deps.retriever is not None
+            and int(state.get("retrievalCount", 0)) < settings.max_retrieval_calls
+        )
+        if can_retrieve:
+            fallback = fallback_queries(state)
+            if not isinstance(parsed, dict) or not need or not queries:
+                # 模型跳过检索、输出无有效查询或 PLAN 解析失败时，使用按判题结果映射的兜底查询。
+                queries = fallback
             updates["queries"] = queries
         if not updates["queries"] or deps.retriever is None or int(state.get("retrievalCount", 0)) >= settings.max_retrieval_calls:
             updates["queries"] = []
@@ -419,10 +429,12 @@ def build_graph(deps: AgentDeps):
         queries = queries[:remaining_calls]
         chunks: list[dict[str, Any]] = list(state.get("retrievalChunks") or [])
         by_id = {c["chunkId"]: c for c in chunks}
-        degraded = False
-        failed_any = False
         used = int(state.get("retrievalCount", 0))
-        for query in queries:
+        fallback = fallback_queries(state)
+        index = 0
+        while index < len(queries) and used < settings.max_retrieval_calls:
+            query = queries[index]
+            index += 1
             started = time.monotonic()
             used += 1
             metrics.inc("ai_retrieval_calls_total")
@@ -438,8 +450,6 @@ def build_graph(deps: AgentDeps):
                     error_code=None, latency_ms=int((time.monotonic() - started) * 1000),
                 )
             except Exception:
-                failed_any = True
-                degraded = True
                 metrics.inc("ai_retrieval_errors_total")
                 deps.recorder.record_tool(
                     run_id=state["runId"], tool_name="search_knowledge",
@@ -450,8 +460,6 @@ def build_graph(deps: AgentDeps):
                 continue
             metrics.observe("ai_retrieval_latency_ms", (time.monotonic() - started) * 1000)
             if search_result.degraded:
-                degraded = True
-                failed_any = True
                 metrics.inc("ai_retrieval_degraded_queries_total")
             for chunk in search_result.chunks:
                 if chunk.chunk_id in by_id:
@@ -464,6 +472,13 @@ def build_graph(deps: AgentDeps):
                     "content": chunk.content,
                     "score": chunk.score,
                 }
+            if not by_id and fallback and fallback[0] != query and fallback[0] not in queries[index:]:
+                # 模型生成的查询无命中时，在剩余调用额度内改用确定性兜底查询补检一次，
+                # 避免具体题面/算法词导致通用知识卡漏检；不做无限重试。
+                if len(queries) < remaining_calls:
+                    queries.append(fallback[0])
+                elif index < len(queries):
+                    queries[index] = fallback[0]
         ordered = sorted(by_id.values(), key=lambda c: float(c.get("score", 0.0)), reverse=True)[: settings.retrieval_max_chunks]
         refs = [
             {
@@ -476,16 +491,15 @@ def build_graph(deps: AgentDeps):
         ]
         deps.recorder.record_refs(state["runId"], refs)
         deps.recorder.snapshot(state["runId"], "RETRIEVAL", {"refs": refs})
-        if not ordered:
-            degraded = True
+        # 多查询中某一条无结果/失败但其他查询返回了有效片段时，本轮仍有可靠证据，不算整轮降级；
+        # 只有最终没有任何片段（或跳过检索）才置 retrievalDegraded=true。
+        degraded = not bool(ordered)
         updates.update(
             retrievalCount=used, retrievalChunks=ordered, retrievalRefs=refs,
             retrievalDegraded=degraded, retrievalDone=True,
             toolCalls=int(state.get("toolCalls", 0)) + (used - int(state.get("retrievalCount", 0))),
             queries=[],
         )
-        if failed_any:
-            updates["retrievalDegraded"] = True
         return updates
 
     def context_for_compose(state: TutoringState) -> str:
