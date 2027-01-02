@@ -5,9 +5,10 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 import math
-import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -64,14 +65,24 @@ def summarize_group(records: list[dict[str, Any]], price: dict[str, Any]) -> dic
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: summarize_eval.py <out-dir>")
-    out_dir = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description="三组对照 raw.jsonl 汇总")
+    parser.add_argument("out_dir")
+    parser.add_argument("--price-input-per-1k", type=float, default=None,
+                        help="可选：后验成本单价（元/1k 输入缓存未命中 token），不修改 raw.jsonl")
+    parser.add_argument("--price-output-per-1k", type=float, default=None,
+                        help="可选：后验成本单价（元/1k 输出 token），不修改 raw.jsonl")
+    args = parser.parse_args()
+    if (args.price_input_per_1k is None) != (args.price_output_per_1k is None):
+        raise SystemExit("both --price-input-per-1k and --price-output-per-1k are required together")
+    out_dir = Path(args.out_dir)
     meta_path = out_dir / "meta.json"
     if not meta_path.exists():
         raise SystemExit(f"missing {meta_path}")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     price = meta.get("price") or {}
+    if args.price_input_per_1k is not None:
+        price = {"inputPer1k": args.price_input_per_1k, "outputPer1k": args.price_output_per_1k,
+                 "source": "postRunCliPriceOverride"}
     groups: dict[str, Any] = {}
     records_by_group: dict[str, list[dict[str, Any]]] = {}
     sample_sets: dict[str, set[str]] = {}
@@ -110,20 +121,28 @@ def main() -> None:
         }
         if any(not v for v in gates.values()):
             invariants.append("formal gates failed")
+    model = (records_by_group.get("full") or records_by_group.get("baseline") or [{}])[0].get("model")
+    if formal:
+        quality_label = "PENDING_HUMAN_REVIEW"
+    elif str(model or "").startswith("controlled"):
+        quality_label = "NOT_FORMAL_CONTROLLED_SELF_TEST"
+    else:
+        quality_label = "NOT_FORMAL_REAL_MODEL_PENDING_HUMAN_REVIEW"
     summary = {
-        "generatedAt": __import__("time").strftime("%Y-%m-%dT%H:%M:%S"),
+        "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "outDir": str(out_dir),
         "runId": meta.get("runId"),
         "formal": formal,
         "datasetApproval": meta.get("datasetApproval"),
         "datasetHash": meta.get("datasetHash"),
         "sampleCount": meta.get("sampleCount"),
+        "price": price,
         "groups": groups,
         "formalGates": gates,
-        "qualityEvaluation": "PENDING_HUMAN_REVIEW" if formal else "NOT_FORMAL_CONTROLLED_SELF_TEST",
+        "qualityEvaluation": quality_label,
         "invariantErrors": invariants,
         "structuralOk": not invariants,
-        "model": (records_by_group.get("full") or records_by_group.get("baseline") or [{}])[0].get("model"),
+        "model": model,
         "promptVersions": {g: sorted({r.get("promptVersion") for r in recs}) for g, recs in records_by_group.items()},
         "indexVersions": sorted({r.get("indexVersion") for r in records_by_group.get("full", []) if r.get("indexVersion")}),
         "embeddingModels": sorted({r.get("embeddingModel") for r in records_by_group.get("full", []) if r.get("embeddingModel")}),
@@ -150,7 +169,7 @@ def main() -> None:
         )
     lines += [
         "", f"- 结构不变量错误：{invariants or '无'}",
-        "- 说明：受控模型/自测结果只验证执行器、汇总与盲评导出链路，不代表发布质量门禁。",
+        f"- 说明：formal=false 的结果仅作工程参考（当前质量状态 `{quality_label}`），不得替代人工双评或作为发布门禁结论。",
     ]
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

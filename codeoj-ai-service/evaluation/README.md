@@ -11,7 +11,7 @@
 | `build_datasets.py` | 生成上述候选集的脚本（可重复生成） | 已运行 |
 | `eval_retrieval.py` | 检索评测：文档级 Recall@5、Hit@5、无结果误引用率；直接取 Top5 片段（不经业务检索器 ≤4 片段裁剪），带语言/APPROVED/indexVersion 过滤 | 已提供离线冒烟与实时模式 |
 | `eval_compare.py` | 三组对照执行器（Baseline / Tool Agent / 完整方案）；默认拒绝未审核数据集，受控自测须显式 `--allow-pending` 且产物标记 `formal=false`；记录模型、Prompt/索引/Embedding 版本、Token、时延、原始输出与校验/修复/降级状态 | 第四轮新增，已完成受控自测 |
-| `summarize_eval.py` | 只从三组 `raw.jsonl` 汇总成功率、Schema 合法率、模板降级率、格式修复率、检索降级率、引用、P95 延迟、Token 与可选成本；输出 `summary.json` / `summary.md` | 第四轮新增 |
+| `summarize_eval.py` | 只从三组 `raw.jsonl` 汇总成功率、Schema 合法率、模板降级率、格式修复率、检索降级率、引用、P95 延迟、Token 与可选成本；输出 `summary.json` / `summary.md`；支持可选 `--price-input-per-1k/--price-output-per-1k` 后验单价（不改 raw），并区分受控自测与真实模型非正式状态标签 | 第五轮新增后验成本选项 |
 | `export_blind_review.py` | 导出隐藏组别/模型/引用/降级标记的 `blind-review.csv`，单独生成 `blind-key.json` 与 `blind-manifest.json` 供协调人保管 | 第四轮新增 |
 | `reports/retrieval_report.json` | 离线冒烟产物（字符 2-gram 哈希向量，仅验证数据结构与脚本） | **不可作为门禁结论** |
 
@@ -67,4 +67,6 @@ python evaluation/summarize_eval.py /tmp/g4-eval
 python evaluation/export_blind_review.py /tmp/g4-eval --seed 42
 ```
 
-说明：模型地址/密钥/名称优先取命令行参数，其次读取 `codeoj-ai-service/.env` 的 `MODEL_BASE_URL`/`MODEL_API_KEY`/`MODEL_NAME`；Embedding 与 Qdrant 地址默认读取 `.env`，可用命令行覆盖。成本列只在提供 `--price-input-per-1k` 与 `--price-output-per-1k` 时计算，否则保持 `null`。盲评导出只保留诊断/提示/知识点/追问列，组别映射仅写入 `blind-key.json`，不得随盲评表发给评审。
+说明：模型地址/密钥/名称优先取命令行参数，其次读取 `codeoj-ai-service/.env` 的 `MODEL_BASE_URL`/`MODEL_API_KEY`/`MODEL_NAME`；Embedding 与 Qdrant 地址默认读取 `.env`，可用命令行覆盖。成本列只在提供 `--price-input-per-1k` 与 `--price-output-per-1k` 时计算（也可在正式运行后对 `summarize_eval.py` 传入后验单价），否则保持 `null`；缓存命中/未命中拆分成本需从 raw usage 的 `prompt_cache_hit_tokens`/`prompt_cache_miss_tokens` 计算。盲评导出只保留诊断/提示/知识点/追问列，组别映射仅写入 `blind-key.json`，不得随盲评表发给评审。
+
+第五轮真实模型非正式实测（`deepseek-flash`，60 样本×3 组，`--allow-pending`）产物保存在私有 `outputs/local/round3/real-model/full-60/`，`formal=false`；匿名盲评 180 行已导出，人工双评仍待真实评审员。

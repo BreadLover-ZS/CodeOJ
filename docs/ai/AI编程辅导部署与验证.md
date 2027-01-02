@@ -158,3 +158,5 @@
 - 清理：`cleanup.ps1` 增加 `proxyPid` 与前端端口的 npx 子进程树清理。
 
 验证结果（独立栈 `20270101-191053`，HEAD `71030dd` + 本轮改动）：G1 11/11；F1 5/5、F2 3/3、F3 8/8、F4 7/7（真实 Qdrant/真实 Embedding）、S1 7/7、P1 2/2；浏览器轮询 5/5（含真实 10 分钟上限与告警）；G4 受控自测 8/8（非正式门禁）。P1 判题隔离 24 样本 100% 正确，P95 由 9010.3ms 降至 8610.7ms（-4.44%，≤5% 要求）；受控辅导 P95 10.45s，真实模型批量 P95 标记未测。Python 80 passed；Java 除 codesandbox 外 225 tests 通过/55 skipped；`codeoj-backend-codesandbox` 在本机 Windows 出现 27 failures/9 errors（原生执行器 IO、符号链接特权），未修复，正式门禁前需在具备权限/Linux 原生环境复核。详细逐项证据与清理结果见[Windows 第四轮执行报告](Windows第四轮执行报告-2027-01-01.md)。
+
+后续收尾（2027-01-01 第五轮，非正式）：修复 Windows codesandbox（模块 44 tests，0 failures，0 errors，3 skipped）与沙箱瞬态 `ISOLATION_STAGE_DEADLINE`（独立隔离沙箱短时限复验 6 次 AC 全 `EXECUTED`、2 次死循环全 `TLE`）；真实 `deepseek-flash` 60 样本×3 组非正式实测完成（full 非模板成功率与 Schema 100%、P95 8803.1ms、三组可测成本约 0.617607 元）；真实检索 Recall@5=0.8988。样本/检索集仍 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`，人工双评与正式门禁仍待真实评审员。详见[Windows 第五轮阻塞点收尾报告](Windows第五轮阻塞点收尾报告-2027-01-01.md)。

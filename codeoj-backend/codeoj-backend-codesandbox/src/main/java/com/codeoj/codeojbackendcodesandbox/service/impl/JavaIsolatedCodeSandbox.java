@@ -85,6 +85,8 @@ public class JavaIsolatedCodeSandbox implements CodeSandboxService {
                 deadline, compileMs, "/opt/java/openjdk/bin/java", "-Xmx256m", "-cp", "/opt/helpers",
                 HELPERS + "NativeCompiler", "/source/Submission.java", "/work/classes", "/work/compile.receipt", nonce);
         engine.upload(compiler, source);
+        // Budget starts after Docker create/upload; host container startup latency is not user compile time.
+        compileDeadline = Math.min(deadline, System.currentTimeMillis() + compileMs);
         BoundedProcessRunner.Result compilation = engine.start(compiler, "", remaining(compileDeadline), outputBytes);
         JSONObject compiled = trustedResult(compiler, compilation, work.resolve("compile.json"));
         if (!"EXITED".equals(compiled.getStr("end")) || compiled.getInt("exitCode", -1) != 0) {
@@ -110,6 +112,8 @@ public class JavaIsolatedCodeSandbox implements CodeSandboxService {
                     deadline, caseLimit, "/opt/java/openjdk/bin/java", "-Dfile.encoding=UTF-8", "-XX:+UseSerialGC",
                     "-Xmx" + Math.max(8, memory / 1024) + "m", "-cp", "/opt/helpers",
                     HELPERS + "IsolatedLauncher", "/work/classes", entry[1]);
+            // Docker Desktop creation can take longer than a short problem limit; start the stage clock after create.
+            caseDeadline = Math.min(deadline, System.currentTimeMillis() + caseLimit);
             BoundedProcessRunner.Result run = engine.start(container, request.getInputList().get(i), remaining(caseDeadline), outputBytes);
             JSONObject result = trustedResult(container, run, work.resolve(stage + ".json"));
             Long measured = result.getLong("memoryKiB"); Long time = result.getLong("timeMs");

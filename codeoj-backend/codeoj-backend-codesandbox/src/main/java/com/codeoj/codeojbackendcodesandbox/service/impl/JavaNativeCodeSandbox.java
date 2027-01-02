@@ -227,10 +227,13 @@ public class JavaNativeCodeSandbox implements CodeSandboxService {
 
     private String jdkTool(String name) {
         Path javaHome = Paths.get(System.getProperty("java.home"));
-        if (!Files.isExecutable(javaHome.resolve("bin").resolve("javac")) && javaHome.getParent() != null) {
-            javaHome = javaHome.getParent(); // Java 8 java.home points at jre/.
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        String executable = windows ? name + ".exe" : name;
+        Path tool = javaHome.resolve("bin").resolve(executable);
+        if (!Files.isExecutable(tool) && javaHome.getParent() != null) {
+            tool = javaHome.getParent().resolve("bin").resolve(executable); // Java 8 java.home points at jre/.
         }
-        return javaHome.resolve("bin").resolve(name).toString();
+        return tool.toString();
     }
 
     private ExecuteCodeResponse response(SandboxOutcome outcome, String error, JudgeInfo metrics, List<String> output) {

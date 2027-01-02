@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaNativeCodeSandboxTest {
     private JavaNativeCodeSandbox sandbox() {
         JavaNativeCodeSandbox sandbox = new JavaNativeCodeSandbox(1);
-        ReflectionTestUtils.setField(sandbox, "runTimeoutMs", 800L);
+        // Match production default so cold Windows child-JVM creation fits the deadline.
+        ReflectionTestUtils.setField(sandbox, "runTimeoutMs", 5000L);
         return sandbox;
     }
 
@@ -33,7 +34,9 @@ class JavaNativeCodeSandboxTest {
                 "java.util.Scanner s = new java.util.Scanner(System.in); System.out.println(s.nextInt()+s.nextInt());",
                 "1 2", "3 4"));
         assertEquals(SandboxOutcome.EXECUTED, response.getOutcome());
-        assertEquals(Arrays.asList("3\n", "7\n"), response.getOutputList());
+        assertEquals(Arrays.asList("3\n", "7\n"), response.getOutputList().stream()
+                .map(line -> line.replace("\r\n", "\n"))
+                .collect(java.util.stream.Collectors.toList()));
         assertNotNull(response.getJudgeInfo().getTime());
         assertTrue(response.getJudgeInfo().getMemory() == null || response.getJudgeInfo().getMemory() > 0);
         assertNull(response.getJudgeInfo().getVerdict());
@@ -166,7 +169,7 @@ class JavaNativeCodeSandboxTest {
 
     @Test void smallerExecutorPolicyCannotSilentlyOverrideProblemTimeLimit() {
         ExecuteCodeRequest request = request("", "");
-        request.setRunTimeLimitMs(900L); // The test executor is configured for 800ms.
+        request.setRunTimeLimitMs(5100L); // The test executor is configured for 5000ms.
         ExecuteCodeResponse response = sandbox().executeCode(request);
         assertEquals(SandboxOutcome.PLATFORM_ERROR, response.getOutcome());
         assertEquals("CASE_LIMIT_EXCEEDS_EXECUTOR_POLICY", response.getErrorCode());

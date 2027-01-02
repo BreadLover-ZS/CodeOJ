@@ -188,7 +188,10 @@ final class DurableExecutionRegistry {
                 while (data.hasRemaining()) { channel.write(data); } channel.force(true);
             }
             Files.move(pending, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            try (FileChannel directory = FileChannel.open(root, StandardOpenOption.READ)) { directory.force(true); }
+            // Windows cannot open a directory as a FileChannel; directory fsync is POSIX-only.
+            if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+                try (FileChannel directory = FileChannel.open(root, StandardOpenOption.READ)) { directory.force(true); }
+            }
         } finally { Files.deleteIfExists(pending); }
     }
     private Held gate() throws IOException, InterruptedException {

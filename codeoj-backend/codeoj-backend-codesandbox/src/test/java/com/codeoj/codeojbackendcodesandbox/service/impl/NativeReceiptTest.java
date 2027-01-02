@@ -27,7 +27,15 @@ class NativeReceiptTest {
 
     @Test void controlFileCannotFollowAContestantSymlink() throws Exception {
         Path target = Files.createFile(directory.resolve("real"));
-        Path link = Files.createSymbolicLink(directory.resolve("link"), target);
+        Path link;
+        try {
+            link = Files.createSymbolicLink(directory.resolve("link"), target);
+        } catch (FileSystemException noSymlinkPrivilege) {
+            // Windows without SeCreateSymbolicLinkPrivilege cannot construct the fixture.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false,
+                    "symlink fixture unavailable: " + noSymlinkPrivilege.getReason());
+            return;
+        }
         assertThrows(IOException.class, () -> NativeReceipt.write(link, "current", "OK", "MAIN_RETURNED"));
         assertThrows(IOException.class, () -> NativeReceipt.read(link, "current"));
     }

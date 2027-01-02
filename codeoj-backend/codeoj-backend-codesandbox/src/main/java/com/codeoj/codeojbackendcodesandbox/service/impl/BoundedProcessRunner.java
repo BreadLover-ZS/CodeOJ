@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,6 +46,14 @@ final class BoundedProcessRunner {
         // Do not inherit credentials, JAVA_TOOL_OPTIONS or CLASSPATH.
         builder.environment().clear();
         builder.environment().put("LANG", "en_US.UTF-8");
+        // Windows needs SystemRoot (and system DLL lookup) for CreateProcess/JVM startup.
+        String systemRoot = System.getenv("SystemRoot");
+        if (systemRoot != null && !systemRoot.isEmpty()) {
+            builder.environment().put("SystemRoot", systemRoot);
+            builder.environment().put("SystemDrive", systemRoot.substring(0, Math.min(2, systemRoot.length())));
+            builder.environment().put("windir", systemRoot);
+            builder.environment().put("PATH", Paths.get(systemRoot, "System32").toString() + ";" + systemRoot);
+        }
         Process process = builder.start();
         NativeRssSampler sampler = memoryLimitKiB == null ? null : new NativeRssSampler(process);
         Long peakMemoryKiB = null;

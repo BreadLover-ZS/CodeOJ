@@ -1,6 +1,14 @@
 # 当前项目状态
 
-更新：2027-01-01。最近完成的是 Windows 第四轮（任务书 `docs/ai/Windows-AI执行任务书.md`）独立栈验证；业务源码基线仍为 `71030dd`，本轮仅补测试脚本、评测工具、前端换行配置与文档，未改变业务代码。2026-10-25 的完整本机验收基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`，不能把旧版本的完整本机验收直接当成本轮源码的全栈结果。
+更新：2027-01-01。最近完成的是 Windows 第五轮阻塞点收尾（承接第四轮 `docs/ai/Windows第四轮执行报告-2027-01-01.md`）：修复 Windows codesandbox 测试、沙箱瞬态 `PLATFORM_ERROR`，并用真实 `deepseek-flash` 完成 60 样本×3 组非正式评测及真实检索指标。人工双评/仲裁仍无评审员，样本与检索集保持 `PENDING_HUMAN_REVIEW`，真实模型产物 `formal=false`，不能当正式发布门禁。2026-10-25 的完整本机验收基线仍为 `19f77fc11c50aac34fa189a7b39bcb27fad9b139`，不能把旧版本验收当成本轮结果。
+
+## 2027-01-01 Windows 第五轮（阻塞点收尾，非正式）
+
+- Windows `codeoj-backend-codesandbox`：修复 `jdkTool` Windows `.exe`/JDK 根解析、子进程最小化环境保留 `SystemRoot/System32`、Windows 目录 fsync 跳过、`NativeReceipt` Java 8 `ByteBuffer.flip()` 字节码兼容，并调整 CRLF 断言与测试超时/符号链接权限跳过。模块 44 tests，0 failures，0 errors，3 skipped（2 个 RSS 观察测试默认关闭 + 1 个无符号链接权限夹具）；最终全后端离线回归退出码 0（7 模块共 277 tests，0 failures/errors，58 skipped）。
+- 沙箱瞬态 `PLATFORM_ERROR`：根因是 `JavaIsolatedCodeSandbox` 在 `docker create/upload` 前启动用例/编译预算，Docker Desktop 创建耗时偶发吞掉短 `runTimeLimitMs` 预算并在 `remaining(...:149)` 抛 `ISOLATION_STAGE_DEADLINE`。已改为容器创建/上传完成后计时，并重建本地 `codeoj-ai-codesandbox:isolated` 镜像；独立隔离沙箱 6 次 500ms 短时限 AC 全部 `EXECUTED`、2 次死循环全部 `TLE`，无平台错误。
+- 真实模型评测（`deepseek-flash` + 真实 Qdrant `knowledge_v1` + 真实 Embedding `qwen3.7-text-embedding-flash`，60 样本×3 组，`--allow-pending`，`formal=false`）：baseline/tool_agent/full 非模板成功率 96.67% / 93.33% / 100%，Schema 96.67% / 93.33% / 100%，full 格式修复 11.67%、模板降级 0%、检索降级 70%、引用均值 0.43；P95 5622.6 / 6492.7 / 8803.1 ms；Token 总量 67737 / 77900 / 89367。按官方空闲时段价格与 usage 缓存命中拆分，三组合计约 0.617607 元（保守全未命中 0.640562 元，高峰上限约 1.235214 元）。
+- 真实检索实时评测：32 条候选问题 Recall@5=0.8988、Hit@5=0.9286、无结果误引用 0、降级 0，脚本三项门禁通过；但检索集仍待人工审核，不能据此冻结正式阈值。已导出 180 行匿名盲评表，无人评分。
+- 未完成治理项：人工双评 + 分歧仲裁仍是唯一正式发布门禁阻塞；需真实评审员。详细证据、根因与清理见[Windows 第五轮阻塞点收尾报告](ai/Windows第五轮阻塞点收尾报告-2027-01-01.md)。
 
 ## 2027-01-01 Windows 第四轮（G3/G4/G5 收尾）
 

@@ -33,7 +33,8 @@ public final class NativeReceipt {
             while (buffer.hasRemaining() && channel.read(buffer) != -1) { /* bounded read */ }
         }
         if (buffer.position() > MAX_BYTES) { throw new IOException("OVERSIZED_NATIVE_RECEIPT"); }
-        buffer.flip();
+        // Cast keeps Java 8 bytecode signature: JDK 11 compiles ByteBuffer.flip() with a Java 9+ covariant return.
+        ((java.nio.Buffer) buffer).flip();
         String[] fields = StandardCharsets.UTF_8.newDecoder().decode(buffer).toString().split("\n", -1);
         if (fields.length != 5 || !VERSION.equals(fields[0]) || !nonce.equals(fields[1])
                 || !fields[4].isEmpty() || fields[3].isEmpty()) {
